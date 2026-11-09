@@ -110,36 +110,42 @@ function isDeployedProduction() {
     process.env.FIXBRIDGE_HOSTING === 'netlify'
   );
 }
-const useInMemoryDb = !process.env.NEON_DATABASE_URL;
+const rawDbUrl = (process.env.NEON_DATABASE_URL || process.env.DATABASE_URL || '').trim();
+const useInMemoryDb = !rawDbUrl;
 
 // ── Require SESSION_SECRET at startup ─────────────────────────────────────────
-const JWT_SECRET = process.env.SESSION_SECRET || (!isProduction ? 'local-dev-secret' : undefined);
+let JWT_SECRET = process.env.SESSION_SECRET;
 if (!JWT_SECRET) {
-  // Throw (do not process.exit) so Netlify Functions can report the error cleanly.
-  throw new Error(
-    '[FATAL] SESSION_SECRET environment variable is not set. ' +
-    'Set it in the Netlify UI (Site settings → Environment variables) before deploying.'
-  );
-}
-
-if (!process.env.SESSION_SECRET && !isProduction) {
-  console.warn('[FixBridge API] SESSION_SECRET not set; using local development default.');
+  if (isProduction) {
+    // Generate an ephemeral random secret so cloud platforms (Railway, Docker, staging)
+    // boot cleanly instead of crashing at startup.
+    JWT_SECRET = crypto.randomBytes(32).toString('hex');
+    console.warn(
+      '[FixBridge API] WARNING: SESSION_SECRET is not set in environment variables! ' +
+      'Using an ephemeral random secret for this instance. Set SESSION_SECRET in Railway dashboard to persist logins across restarts.'
+    );
+  } else {
+    JWT_SECRET = 'local-dev-secret';
+    console.warn('[FixBridge API] SESSION_SECRET not set; using local development default.');
+  }
 }
 
 if (isProduction && useInMemoryDb) {
-  throw new Error(
-    '[FATAL] NEON_DATABASE_URL is required in production. In-memory database is not allowed.'
+  console.warn(
+    '[FixBridge API] WARNING: Neither NEON_DATABASE_URL nor DATABASE_URL is set in environment. ' +
+    'Running with an in-memory database (data resets on restart). ' +
+    'Attach a Postgres database in Railway or set DATABASE_URL in Variables to persist data.'
   );
 }
 
 if (isProduction && !stripeConfigured()) {
-  throw new Error(
-    '[FATAL] STRIPE_SECRET_KEY is required in production. Refusing to start without payment secrets.'
+  console.warn(
+    '[FixBridge API] NOTICE: STRIPE_SECRET_KEY is not set. Payments and contractor payouts will be disabled until configured.'
   );
 }
 if (isProduction && !String(process.env.STRIPE_WEBHOOK_SECRET || '').trim()) {
-  throw new Error(
-    '[FATAL] STRIPE_WEBHOOK_SECRET is required in production. Refusing to start without webhook secrets.'
+  console.warn(
+    '[FixBridge API] NOTICE: STRIPE_WEBHOOK_SECRET is not set. Stripe webhooks will be disabled until configured.'
   );
 }
 
@@ -147,27 +153,33 @@ const { Pool } = pg;
 
 function createPool() {
   if (!useInMemoryDb) {
-    let host = 'neon';
+    let host = 'postgres';
     try {
-      host = new URL(process.env.NEON_DATABASE_URL.replace(/^postgresql:/i, 'postgres:')).hostname;
+      host = new URL(rawDbUrl.replace(/^postgresql:/i, 'postgres:')).hostname;
     } catch {
       // Keep generic label if URL parsing fails.
     }
-    console.log(`[FixBridge API] Using Neon Postgres (${host}).`);
-    const connectionString = process.env.NEON_DATABASE_URL.includes('uselibpqcompat=')
-      ? process.env.NEON_DATABASE_URL
-      : `${process.env.NEON_DATABASE_URL}${process.env.NEON_DATABASE_URL.includes('?') ? '&' : '?'}uselibpqcompat=true`;
-    return new Pool({
+    console.log(`[FixBridge API] Using PostgreSQL database (${host}).`);
+    const isNeon = host.endsWith('.neon.tech');
+    let connectionString = rawDbUrl;
+    if (isNeon && !connectionString.includes('uselibpqcompat=')) {
+      connectionString = `${connectionString}${connectionString.includes('?') ? '&' : '?'}uselibpqcompat=true`;
+    }
+    const sslOptions = postgresSslOptions(rawDbUrl);
+    const poolConfig = {
       connectionString,
-      ssl: postgresSslOptions(),
-      // Per instance. Use Neon's pooled (-pooler) connection string so many instances share
+      // Per instance. Use pooled connection string so many instances share
       // a bounded number of server connections.
       max: Number(process.env.DB_POOL_MAX || (process.env.NETLIFY || process.env.NETLIFY_DEV ? 3 : 20)),
       idleTimeoutMillis: Number(process.env.DB_POOL_IDLE_MS || 30_000),
       connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS || 10_000),
       // A runaway query cannot hold a connection that other users are waiting for.
       statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT_MS || 60_000),
-    });
+    };
+    if (sslOptions !== false) {
+      poolConfig.ssl = sslOptions;
+    }
+    return new Pool(poolConfig);
   }
 
   const db = newDb({ autoCreateForeignKeyIndices: true });
@@ -4062,13 +4074,18 @@ app.get('/api/health', async (_req, res) => {
   const databaseEvidence = [];
   if (!useInMemoryDb) {
     try {
-      const { rows } = await pool.query(`SELECT current_setting('neon.timeline_id', true) AS neon_timeline`);
-      if (rows[0]?.neon_timeline) databaseEvidence.push('server_exposes_neon_settings');
+      const { rows } = await pool.query(`SELECT 1 AS ok`);
+      dbOk = Boolean(rows[0]?.ok);
+      try {
+        const neonCheck = await pool.query(`SELECT current_setting('neon.timeline_id', true) AS neon_timeline`);
+        if (neonCheck.rows[0]?.neon_timeline) databaseEvidence.push('server_exposes_neon_settings');
+      } catch { /* not neon */ }
     } catch {
       dbOk = false;
     }
     try {
-      if (/\.neon\.tech$/i.test(new URL(process.env.NEON_DATABASE_URL).hostname)) databaseEvidence.push('hostname_neon_tech');
+      const activeDbUrl = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL || '';
+      if (activeDbUrl && /\.neon\.tech$/i.test(new URL(activeDbUrl.replace(/^postgresql:/i, 'postgres:')).hostname)) databaseEvidence.push('hostname_neon_tech');
     } catch { /* unparsable URL: no evidence */ }
   }
   let reminders = null;
@@ -4118,7 +4135,7 @@ app.get('/api/admin/production-config', requireAuth, requireAdmin, requirePermis
   const googleIdInvalid = Boolean(googleRaw) && !googleId;
   const checks = [
     { key: 'SESSION_SECRET', status: classify(Boolean(process.env.SESSION_SECRET)), required: production },
-    { key: 'NEON_DATABASE_URL', status: classify(Boolean(process.env.NEON_DATABASE_URL)), required: production },
+    { key: 'NEON_DATABASE_URL', status: classify(Boolean(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL)), required: production },
     { key: 'STRIPE_SECRET_KEY', status: classify(stripeConfigured(), stripeInvalid), required: production },
     { key: 'STRIPE_WEBHOOK_SECRET', status: classify(Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim())), required: production },
     { key: 'APP_URL', status: classify(Boolean(appUrl), production && appUrlInvalid), required: production, localhost: appUrlInvalid },

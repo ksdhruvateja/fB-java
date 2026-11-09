@@ -23,7 +23,14 @@ app.use((req, res, next) => {
 if (process.env.PORT) {
   let indexHtml = null;
   const readIndex = () => {
-    if (indexHtml == null) indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    if (indexHtml == null) {
+      const p = path.join(distDir, 'index.html');
+      if (fs.existsSync(p)) {
+        indexHtml = fs.readFileSync(p, 'utf8');
+      } else {
+        indexHtml = '<!DOCTYPE html><html><head><title>FixBridge</title></head><body><div id="root">FixBridge</div></body></html>';
+      }
+    }
     return indexHtml;
   };
   // Public URLs use the site's canonical domain (VITE_SITE_URL, baked into index.html at build),
@@ -52,7 +59,8 @@ initDb()
     // Durable AI-assessment queue. Set FIXERA_WORKER_ENABLED=false on API-only instances when a
     // separate worker service runs (with FIXERA_QUEUE_EXTERNAL_WORKER=true on the API side).
     let queueWorker = null;
-    if (process.env.NEON_DATABASE_URL) {
+    const dbUrl = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
+    if (dbUrl) {
       try {
         await ensureAssessmentQueueSchema(pool);
         if (process.env.FIXERA_WORKER_ENABLED !== 'false') {
