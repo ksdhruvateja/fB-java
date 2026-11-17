@@ -40,8 +40,28 @@ function loadServiceAccount() {
     const inline = env('GOOGLE_SERVICE_ACCOUNT_JSON');
     const raw = inline || (env('GOOGLE_APPLICATION_CREDENTIALS') ? readFileSync(env('GOOGLE_APPLICATION_CREDENTIALS'), 'utf8') : '');
     if (raw) {
-      const sa = JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'));
-      if (sa?.client_email && sa?.private_key) cachedServiceAccount = sa;
+      let text = raw.trim();
+      if (text.startsWith('"') && text.endsWith('"')) {
+        try { text = JSON.parse(text); } catch {}
+      }
+      let sa = null;
+      try {
+        sa = JSON.parse(text);
+      } catch {
+        try {
+          const decoded = Buffer.from(text, 'base64').toString('utf8');
+          sa = JSON.parse(decoded);
+        } catch {}
+      }
+      if (typeof sa === 'string') {
+        try { sa = JSON.parse(sa); } catch {}
+      }
+      if (sa?.client_email && sa?.private_key) {
+        if (typeof sa.private_key === 'string' && sa.private_key.includes('\\n')) {
+          sa.private_key = sa.private_key.replace(/\\n/g, '\n');
+        }
+        cachedServiceAccount = sa;
+      }
     }
   } catch (err) {
     console.warn('[vertex] service-account credentials could not be read:', err?.message || err);
