@@ -1,0 +1,27 @@
+flowchart TD
+  S([Homeowner request]) --> P31["Phase 3.1 · Load context<br/>property, history, instant hazard check"]
+  P31 --> P32["Phase 3.2 · Read model label (OCR)"]
+  P32 --> P4["Phase 4 · Knowledge search (RAG)<br/>pgvector + full-text"]
+  P4 --> P5["Phase 5 · AI diagnosis<br/>Gemini on Vertex, backup models"]
+  P5 --> P61["Phase 6.1 · Validate AI output"]
+  P61 -. failed .-> F([Assessment failed, retry])
+  P61 -. ok .-> P62{"Phase 6.2 · Safety engine<br/>GREEN / YELLOW / RED"}
+  P62 -. red .-> P66["Phase 6.6 · RED safety response<br/>do now / do not"]
+  P62 -. continue .-> P63{"Phase 6.3 · Evidence gate"}
+  P63 -. clarify .-> P64["Phase 6.4 · Ask clarifying questions<br/>max 2 rounds"]
+  P63 -. limit reached .-> P66
+  P63 -. yellow .-> P65["Phase 6.5 · YELLOW confirmation lock"]
+  P63 -. green .-> P71["Phase 7.1 · Mode A · Build DIY plan"]
+  P65 --> P71
+  P71 --> P72{"Phase 7.2 · Re-check plan safety"}
+  P72 -. unsafe step .-> P66
+  P72 -. ok .-> A([Mode A · DIY plan to homeowner])
+  P66 --> P76["Phase 7.6 · Mode B · Professional brief<br/>trade, urgency, estimate, matched pros"]
+  P76 --> B([Mode B · Book a professional])
+  P64 --> Q([Questions back to homeowner])
+  classDef red fill:#fde2e1,stroke:#c0392b;
+  classDef green fill:#e3f5e8,stroke:#2e8b57;
+  classDef gate fill:#fff4d6,stroke:#c98b00;
+  class P66,P76,B red;
+  class P71,P72,A green;
+  class P62,P63,P65 gate;

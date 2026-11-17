@@ -62,6 +62,16 @@ import { attachCasePayload, confirmedCasesContext, recordCaseOutcome, retrieveCo
 import { appendAssessmentRevision } from './fixera/assessment-history.js';
 import { assertPropertyAccess } from './property-access.js';
 import { assessRepair, extractDocument } from './fixa/index.js';
+import { buildModeBProfessionalBrief, alignAssessmentWithBrief, preScreenHazard } from './fixbridge-ai/index.js';
+import { traceSpan } from './fixbridge-ai/observability/langsmith.js';
+
+/** A LangSmith step labelled with its Architecture Guide phase (filter in LangSmith by metadata.phase). */
+const tracePhase = (phase, guideSteps, label, fn, inputs) => traceSpan(`Phase ${phase} · ${label}`, fn, {
+  runType: 'chain',
+  tags: [`phase-${phase}`],
+  metadata: { phase: String(phase), guide_steps: guideSteps },
+  inputs,
+});
 import { resolveJobPricingMode } from './contractor-agreement.js';
 import { createJobAuthorization } from './job-authorization.js';
 import {
@@ -1170,12 +1180,12 @@ async function runManagedJobAssessment(pool, job, viewer) {
   const homeCarePro = isPaidHomeCarePlan(hoRows[0]?.plan_code);
 
   // Phase 1: preliminary context for AI (ZIP + property + coarse market)
-  const preCtx = await loadAssessContext(
+  const preCtx = await tracePhase(1, '1.1–1.4', 'Request, ZIP & market context', () => loadAssessContext(
     pool,
     job,
     rules,
     null
-  );
+  ), { category: job.category });
 
   console.log('[assessment] context ready', {
     jobId: recordId,
@@ -1185,16 +1195,22 @@ async function runManagedJobAssessment(pool, job, viewer) {
     durationMs: Date.now() - t0,
   });
 
+  const caseImages = await tracePhase(2, '2.4', 'Load stored request photos', () => listFixeraCaseImages(pool, {
+    caseType: isPending ? 'pending_service_request' : 'managed_job',
+    caseId: recordId,
+    coverDataUrl: job.media_data_url,
+  }), { caseId: recordId });
+
   let propertyAiContext = '';
   let propertyMemory = null;
 
   if (job.property_id) {
-    const passport = await buildPropertyAIContext(
+    const passport = await tracePhase(3, '3.1, 3.3', 'Property Passport & repair history', () => buildPropertyAIContext(
       pool,
       job.property_id,
       job.homeowner_user_id,
       { includeAddress: false, includeProDetails: homeCarePro, equipmentKey: job.equipment_key || null }
-    );
+    ), { propertyId: job.property_id });
     if (!passport) {
       return { ok: false, code: 'PROPERTY_ACCESS_DENIED', error: 'Property access could not be verified.' };
     }
@@ -1202,15 +1218,17 @@ async function runManagedJobAssessment(pool, job, viewer) {
     propertyMemory = passport.memory || null;
   }
 
-  const globalKnowledge = await retrieveGlobalKnowledge(pool, {
-    category: job.category,
-    query: [job.title, job.description, job.equipment_key].filter(Boolean).join(' '),
-  });
-  const pastCases = await retrieveConfirmedCases(pool, {
-    category: job.category,
-    query: [job.title, job.description].filter(Boolean).join(' '),
-    excludeJobId: isPending ? null : recordId,
-  });
+  const { globalKnowledge, pastCases } = await tracePhase(4, '4.6, 9.5', 'Approved knowledge & confirmed past cases', async () => ({
+    globalKnowledge: await retrieveGlobalKnowledge(pool, {
+      category: job.category,
+      query: [job.title, job.description, job.equipment_key].filter(Boolean).join(' '),
+    }),
+    pastCases: await retrieveConfirmedCases(pool, {
+      category: job.category,
+      query: [job.title, job.description].filter(Boolean).join(' '),
+      excludeJobId: isPending ? null : recordId,
+    }),
+  }), { category: job.category });
   const globalKnowledgeContext = globalKnowledge.items.length
     ? `Approved general FixBridge repair knowledge (global, not property-specific):\n${globalKnowledge.items.map((item) => `- ${item}`).join('\n')}`
     : '';
@@ -1221,13 +1239,8 @@ async function runManagedJobAssessment(pool, job, viewer) {
     jobId: recordId,
   });
 
-  const caseImages = await listFixeraCaseImages(pool, {
-    caseType: isPending ? 'pending_service_request' : 'managed_job',
-    caseId: recordId,
-    coverDataUrl: job.media_data_url,
-  });
-
   const result = await assessRepair({
+    pool,
     category: job.category,
     description: job.description,
     imageDataUrl: caseImages[0] || (await resolveMediaDataUrl(pool, job.media_data_url)),
@@ -1237,6 +1250,8 @@ async function runManagedJobAssessment(pool, job, viewer) {
     homeownerId: job.homeowner_user_id,
     propertyId: propertyMemory?.id || null,
     property: propertyMemory,
+    clarificationRound: Number(job.clarification_round || 0),
+    ocrExtracted: job.ocr_extracted || null,
     job: {
       id: recordId,
       homeownerUserId: job.homeowner_user_id,
@@ -1247,6 +1262,9 @@ async function runManagedJobAssessment(pool, job, viewer) {
       aiAssessment: job.ai_assessment,
       mediaType: job.media_type,
       equipmentKey: job.equipment_key || null,
+      zip: preCtx.zip || job.zip || null,
+      city_state_zip: preCtx.locationContext || job.city_state_zip || '',
+      clarification_round: Number(job.clarification_round || 0),
     },
     locationContext: [
       preCtx.locationContext,
@@ -1258,6 +1276,7 @@ async function runManagedJobAssessment(pool, job, viewer) {
     zip: preCtx.zip,
     city: preCtx.city,
     state: preCtx.state,
+    cityStateZip: preCtx.locationContext || job.city_state_zip || '',
   });
 
   try {
@@ -1335,7 +1354,7 @@ async function runManagedJobAssessment(pool, job, viewer) {
       job.service_timing || ''
     );
 
-  let pricing = computePreliminaryRetail(
+  let pricing = await tracePhase(7, '7.3–7.4, 7.7', 'Local cost estimate', async () => computePreliminaryRetail(
     assessment,
     rules,
     {
@@ -1347,7 +1366,7 @@ async function runManagedJobAssessment(pool, job, viewer) {
         ? Number(rules.subscription_discount) || 0
         : 0,
     }
-  );
+  ), { urgency: assessment.urgency });
 
   pricing.contractor_visit_fee =
     resolveCustomerVisitFee(rules, {
@@ -1379,6 +1398,22 @@ async function runManagedJobAssessment(pool, job, viewer) {
     }
   }
 
+  if (
+    assessment.output_mode === 'pro_brief' ||
+    assessment.output_mode === 'emergency' ||
+    assessment.diy_risk_level === 'red'
+  ) {
+    assessment.mode_b_professional = await tracePhase(7, '7.6–7.8', 'Pro brief with local estimate & matched contractors', () => buildModeBProfessionalBrief(pool, {
+      assessment,
+      job,
+      ocrExtracted: assessment.ocr_extracted || job.ocr_extracted || null,
+      pricing,
+      zip: ctx.zip || job.zip || '',
+      cityStateZip: preCtx.locationContext || job.city_state_zip || '',
+    }), { outputMode: assessment.output_mode });
+    alignAssessmentWithBrief(assessment);
+  }
+
   let snapshotId = null;
 
   /*
@@ -1405,21 +1440,25 @@ async function runManagedJobAssessment(pool, job, viewer) {
     // pending_service_requests has a smaller assessment schema than
     // managed_jobs. Keep the full pricing/assessment payload in JSONB
     // and only update columns that actually exist on the pending table.
-    await pool.query(
+    await tracePhase(8, '8.1', 'Save versioned result', () => pool.query(
       `UPDATE pending_service_requests SET
          ai_assessment=$1,
          pricing=$2,
          category=COALESCE($3, category),
+         diy_risk_level=$4,
+         ocr_extracted=COALESCE($5::jsonb, ocr_extracted),
          assessment_status='ready',
          updated_at=NOW()
-       WHERE id=$4`,
+       WHERE id=$6`,
       [
         JSON.stringify(assessment),
         JSON.stringify(pricing),
         assessment.category || null,
+        assessment.diy_risk_level || 'green',
+        assessment.ocr_extracted ? JSON.stringify(assessment.ocr_extracted) : null,
         recordId,
       ]
-    );
+    ), { table: 'pending_service_requests', recordId, outputMode: assessment.output_mode });
 
     console.log('[assessment] pending request saved', {
       pendingServiceRequestId: recordId,
@@ -1438,7 +1477,7 @@ async function runManagedJobAssessment(pool, job, viewer) {
     };
   }
 
-  await pool.query(
+  await tracePhase(8, '8.1', 'Save versioned result', () => pool.query(
     `UPDATE managed_jobs SET
        ai_assessment=$1,
        pricing=$2,
@@ -1456,11 +1495,12 @@ async function runManagedJobAssessment(pool, job, viewer) {
        market_snapshot_id=COALESCE($14, market_snapshot_id),
        city=COALESCE(city, $15),
        state=COALESCE(state, $16),
+       ocr_extracted=COALESCE($17::jsonb, ocr_extracted),
        assessment_status='ready',
        assessment_error_code=NULL,
        assessment_completed_at=NOW(),
        updated_at=NOW()
-     WHERE id=$17`,
+     WHERE id=$18`,
     [
       JSON.stringify(assessment),
       JSON.stringify(pricing),
@@ -1479,9 +1519,10 @@ async function runManagedJobAssessment(pool, job, viewer) {
       snapshotId,
       ctx.city || null,
       ctx.state || null,
+      assessment.ocr_extracted ? JSON.stringify(assessment.ocr_extracted) : null,
       recordId,
     ]
-  );
+  ), { table: 'managed_jobs', recordId, outputMode: assessment.output_mode });
 
   console.log('[assessment] saved', {
     jobId: recordId,
@@ -1561,7 +1602,19 @@ async function runManagedJobAssessment(pool, job, viewer) {
 // }
 
 /** Background/local worker entry — runs full assessment and updates record status. */
-export async function processManagedJobAssessmentTask(
+/** One LangSmith run per repair request; every phase below nests inside it. */
+export async function processManagedJobAssessmentTask(pool, payload = {}) {
+  const isPending = payload.recordType === 'pending_service_request';
+  const recordId = Number(isPending ? payload.pendingServiceRequestId : payload.jobId);
+  return traceSpan('FixBridge repair request', () => processManagedJobAssessmentTaskInner(pool, payload), {
+    runType: 'chain',
+    tags: ['repair-request', isPending ? 'pending_service_request' : 'managed_job'],
+    metadata: { recordType: payload.recordType || 'managed_job', recordId, phases: '2-8' },
+    inputs: { recordType: payload.recordType || 'managed_job', recordId },
+  });
+}
+
+async function processManagedJobAssessmentTaskInner(
   pool,
   {
     jobId,
@@ -4764,11 +4817,19 @@ export function registerManagedRoutes(app, { pool, requireAuth, requireAdmin, re
         });
       }
 
+      const preScreen = preScreenHazard({
+        category: job.category,
+        title: job.title,
+        description: job.description,
+      });
+
       return res.status(202).json({
         ok: true,
         status: 'processing',
         assessmentStatus: 'processing',
         jobId,
+        preScreen,
+        ...(preScreen.flagged ? { emergencyBanner: preScreen.banner } : {}),
         message: 'Assessment started.',
       });
     } catch (e) {
@@ -5212,11 +5273,19 @@ export function registerManagedRoutes(app, { pool, requireAuth, requireAdmin, re
         });
       }
 
+      const preScreen = preScreenHazard({
+        category: pending.category,
+        title: pending.title,
+        description: pending.description,
+      });
+
       return res.status(202).json({
         ok: true,
         status: 'processing',
         assessmentStatus: 'processing',
         pendingServiceRequestId: pendingId,
+        preScreen,
+        ...(preScreen.flagged ? { emergencyBanner: preScreen.banner } : {}),
         message: 'Assessment started.',
       });
     } catch (e) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, LogOut, Loader2, Shield, DollarSign, Users, Briefcase,
-  Settings2, Link2, BarChart3, Sparkles, Menu, X, LayoutDashboard,
+  Settings2, Link2, BarChart3, Sparkles, Menu, X, LayoutDashboard, BookOpen, Bot,
   Search, Check, Copy, MapPin, ChevronRight, Ban, BadgeCheck,
   Sun, Moon, ChevronDown, Bell, ListTodo, ScrollText, Mail, Receipt, Gift,
   MessageSquare, AlertTriangle,
@@ -24,6 +24,7 @@ import AdminJobDrawer from "./AdminJobDrawer";
 import AdminCommandPalette, { type CommandAction } from "./AdminCommandPalette";
 import AdminPricingPanel, { type PricingRules } from "./AdminPricingPanel";
 import AdminFixeraPanel from "./AdminFixaPanel";
+import AdminKnowledgeBase from "./AdminKnowledgeBase";
 import AdminContractorPayoutsPanel from "./AdminContractorPayoutsPanel";
 import AdminPayoutSettingsPanel from "./AdminPayoutSettingsPanel";
 import AdminOrderLedgerPanel from "./AdminOrderLedgerPanel";
@@ -145,6 +146,7 @@ type Tab =
   | "platform"
   | "fixera"
   | "fixa"
+  | "knowledge"
   | "subscriptions"
   | "access"
   | "audit-logs"
@@ -211,10 +213,11 @@ const NAV_GROUPS: { section?: string; label?: string; items: { id: Tab; label: s
   { section: "WORK", label: "Operations", items: [{ id: "work-queue", label: "Work Queue", icon: ListTodo }, { id: "dispatch", label: "Dispatch", icon: Briefcase }, { id: "disputes", label: "Disputes", icon: AlertTriangle }] },
   { section: "FINANCE", label: "Finance", items: [{ id: "finance", label: "Finance", icon: DollarSign }] },
   { section: "SUPPORT", label: "Communication", items: [{ id: "communications", label: "Messages", icon: MessageSquare }, { id: "support-tickets", label: "Tickets", icon: Mail }] },
+  { section: "AI", label: "Fixera AI", items: [{ id: "knowledge", label: "Knowledge Base", icon: BookOpen }, { id: "fixera", label: "AI Status & Settings", icon: Sparkles }] },
   { section: "ADMINISTRATION", label: "Plans & Services", items: [{ id: "pro-plans", label: "HomeCare Plans", icon: Sparkles }, { id: "homecare-pro", label: "HomeCare Pro", icon: Shield }] },
   { section: "ADMINISTRATION", label: "Access Management", items: [{ id: "access", label: "Team & Roles", icon: Shield }] },
   { section: "ADMINISTRATION", label: "Compliance & Records", items: [{ id: "audit-logs", label: "Audit Logs", icon: ScrollText }, { id: "legal-system", label: "Legal / System", icon: ScrollText }] },
-  { section: "ADMINISTRATION", label: "System Management", items: [{ id: "fixera", label: "Fixera", icon: Sparkles }, { id: "platform", label: "Settings", icon: Settings2 }] },
+  { section: "ADMINISTRATION", label: "System Management", items: [{ id: "platform", label: "Settings", icon: Settings2 }] },
 ];
 
 const TRADE_LABELS: Record<string, string> = {
@@ -1060,6 +1063,7 @@ export default function AdminPanel({
         else if (group.label === "Access Management") GroupIcon = Shield;
         else if (group.label === "Compliance & Records") GroupIcon = ScrollText;
         else if (group.label === "System Management") GroupIcon = Settings2;
+        else if (group.label === "Fixera AI") GroupIcon = Bot;
 
         return (
           <div key={group.label} className="mb-1">
@@ -3543,6 +3547,12 @@ export default function AdminPanel({
             {tab === "legal-system" && (
               <section className="space-y-4">
                 <AdminLegalSystemPanel />
+              </section>
+            )}
+
+            {tab === "knowledge" && (
+              <section className="space-y-4">
+                <AdminKnowledgeBase />
               </section>
             )}
 

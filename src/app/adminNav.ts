@@ -11,6 +11,7 @@ export type AdminTab =
   | "platform"
   | "fixera"
   | "fixa"
+  | "knowledge"
   | "subscriptions"
   | "access"
   | "audit-logs"
@@ -35,6 +36,7 @@ export const ADMIN_TABS = new Set<AdminTab>([
   "platform",
   "fixera",
   "fixa",
+  "knowledge",
   "subscriptions",
   "access",
   "audit-logs",

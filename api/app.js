@@ -26,6 +26,15 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 import { listKnowledgeEntries, retrieveGlobalKnowledge, writeKnowledgeEntry } from './fixa/knowledge/knowledgeWriter.js';
+import { registerKnowledgeAdminRoutes } from './fixbridge-ai/ingest/knowledgeRoutes.js';
+import {
+  ensureFixbridgeAiSchema,
+  ingestKnowledgeDocument,
+  hybridSearchKnowledge,
+  backfillKnowledgeEmbeddings,
+  runCanaryChecks,
+  preScreenHazard,
+} from './fixbridge-ai/index.js';
 import { getUserProfile, personalizationContext } from './fixera/user-profile.js';
 import { attachCasePayload, confirmedCasesContext, listReviewQueue, recordCaseOutcome, recordChatForLearning, retrieveConfirmedCases, reviewCandidate } from './fixera/learning-loop.js';
 import { storeFixeraCasePhotos, readCasePhotoList, listFixeraCaseImages, MAX_CASE_PHOTOS } from './fixera/case-media.js';
@@ -226,6 +235,16 @@ function allowDemoSeed() {
 }
 
 export const pool = createPool();
+
+// Neon (and any managed Postgres) drops idle connections — after compute auto-suspend, network
+// blips or a sleeping laptop. pg emits that as an 'error' event on the pool; without a listener
+// Node treats it as unhandled and the whole API process exits. The pool discards the dead client
+// and opens a fresh one on the next query, so logging is all that is needed here.
+if (typeof pool.on === 'function') {
+  pool.on('error', (err) => {
+    console.warn('[FixBridge API] idle database connection closed; it will be replaced:', err?.message || err);
+  });
+}
 
 function formatBookingId(id, createdAt = new Date()) {
   const date = createdAt instanceof Date ? createdAt : new Date(createdAt);
@@ -481,7 +500,7 @@ async function ensureDemoUsers() {
 }
 
 // Raise this whenever schema setup changes, or databases set up earlier skip the new columns and tables.
-const SCHEMA_READY_VERSION = 20261013;
+const SCHEMA_READY_VERSION = 20261111;
 
 async function readSchemaReadyVersion() {
   try {
@@ -521,6 +540,9 @@ export async function initDb() {
     initDb._done = true;
     return;
   }
+  await ensureFixbridgeAiSchema(pool).catch((e) => {
+    console.warn('[schema] fixbridge-ai schema:', e.message);
+  });
   try {
     const check = await pool.query("SELECT id FROM users LIMIT 1");
     if (check.rows.length > 0) {
@@ -3144,23 +3166,18 @@ async function sendFixeraAdminProviders(_req, res) {
 app.get('/api/admin/fixera/providers', requireAuth, requireAdmin, requirePermission('settings.view'), sendFixeraAdminProviders);
 app.get('/api/admin/fixa/providers', requireAuth, requireAdmin, requirePermission('settings.view'), sendFixeraAdminProviders);
 
-app.get('/api/admin/fixera/knowledge', requireAuth, requireAdmin, requirePermission('settings.view'), async (_req, res) => {
-  try {
-    return res.json({ entries: await listKnowledgeEntries(pool) });
-  } catch (error) {
-    console.error('fixera knowledge list:', error?.message || error);
-    return res.status(500).json({ ok: false, message: 'Fixera knowledge is unavailable.' });
-  }
-});
+registerKnowledgeAdminRoutes(app, { pool, requireAuth, requireAdmin, requireAdminWrite, requirePermission });
 
-app.post('/api/admin/fixera/knowledge', requireAuth, requireAdmin, requireAdminWrite, async (req, res) => {
+app.get('/api/admin/fixera/canary', requireAuth, requireAdmin, requirePermission('settings.view'), async (req, res) => {
   try {
-    const entry = await writeKnowledgeEntry(pool, req.body || {}, req.authUser.id);
-    return res.json({ ok: true, entry });
+    // ?cached=1 returns the last scheduled run without spending tokens.
+    const { getLastCanaryReport, runModelCanaryOnce } = await import('./fixbridge-ai/observability/modelCanary.js');
+    if (req.query?.cached === '1' && getLastCanaryReport()) return res.json(getLastCanaryReport());
+    if (req.query?.alert === '1') return res.json(await runModelCanaryOnce(pool));
+    return res.json(await runCanaryChecks());
   } catch (error) {
-    const status = error?.code === 'KNOWLEDGE_CONTENT_REQUIRED' ? 400 : error?.code === 'KNOWLEDGE_ENTRY_NOT_FOUND' ? 404 : 500;
-    if (status === 500) console.error('fixera knowledge save:', error?.message || error);
-    return res.status(status).json({ ok: false, code: error?.code || 'KNOWLEDGE_SAVE_FAILED', message: error?.message || 'Fixera knowledge could not be saved.' });
+    console.error('fixera canary:', error?.message || error);
+    return res.status(500).json({ ok: false, message: 'Canary check failed.' });
   }
 });
 
@@ -3289,7 +3306,7 @@ async function handleFixaAssessment(req, res) {
         return res.status(400).json({ ok: false, code: 'INVALID_CASE_ID', message: 'A valid repair case is required.' });
       }
       const managed = await pool.query(
-        `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, ai_assessment, ai_assessment_history
+        `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, zip, clarification_round, ocr_extracted, ai_assessment, ai_assessment_history
          FROM managed_jobs WHERE id=$1 AND homeowner_user_id=$2`,
         [directJobId, req.authUser.id]
       );
@@ -3298,7 +3315,7 @@ async function handleFixaAssessment(req, res) {
         caseType = 'managed_job';
       } else {
         const pending = await pool.query(
-          `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, ai_assessment, ai_assessment_history
+          `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, zip, clarification_round, ocr_extracted, ai_assessment, ai_assessment_history
            FROM pending_service_requests WHERE id=$1 AND homeowner_user_id=$2`,
           [directJobId, req.authUser.id]
         );
@@ -3366,17 +3383,27 @@ async function handleFixaAssessment(req, res) {
         message: 'category and either a description or a photo are required.',
       });
     }
+    const preScreen = preScreenHazard({
+      category: cat,
+      title: authorizedCase?.title || '',
+      description: desc,
+    });
     // Prefer structured assessment (no invented prices). Legacy UI still receives mapped fields.
     const structured = await assessRepair({
+      pool,
       category: cat,
       description: desc || 'No written description provided. Analyze the attached photo and infer the repair issue.',
       imageDataUrl: hasImage ? imageDataUrl : null,
       imageDataUrls: caseImages.filter((url) => typeof url === 'string' && url.startsWith('data:image/')),
       task: 'repair_assessment',
+      preScreen,
       jobId: authorizedCase?.id || null,
       homeownerId: req.authUser.id,
       propertyId: passportContext?.propertyId || null,
       property: passportContext?.memory || null,
+      zip: clampString(body.zip || authorizedCase?.zip || '', 20) || null,
+      clarificationRound: Number(authorizedCase?.clarification_round || 0),
+      ocrExtracted: authorizedCase?.ocr_extracted || null,
       job: authorizedCase ? {
         id: authorizedCase.id,
         homeownerUserId: authorizedCase.homeowner_user_id,
@@ -3387,6 +3414,7 @@ async function handleFixaAssessment(req, res) {
         description: authorizedCase.description,
         aiAssessment: authorizedCase.ai_assessment,
         mediaType: authorizedCase.media_type,
+        clarification_round: Number(authorizedCase.clarification_round || 0),
       } : null,
       locationContext: [
         passportContext?.text || '',
@@ -3433,23 +3461,30 @@ async function handleFixaAssessment(req, res) {
     if (a && authorizedCase) {
       const serialized = JSON.stringify(a);
       const assessmentHistory = appendAssessmentRevision(authorizedCase.ai_assessment_history, authorizedCase.ai_assessment);
+      const riskLevel = a.diy_risk_level || 'green';
+      const ocrJson = a.ocr_extracted ? JSON.stringify(a.ocr_extracted) : null;
       if (caseType === 'managed_job') {
         await pool.query(
           `UPDATE managed_jobs
            SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb,
+               diy_risk_level=$5,
+               ocr_extracted=COALESCE($6::jsonb, ocr_extracted),
                assessment_status='ready', assessment_error_code=NULL,
                assessment_completed_at=NOW(), updated_at=NOW()
            WHERE id=$3 AND homeowner_user_id=$4`,
-          [serialized, JSON.stringify(assessmentHistory), authorizedCase.id, req.authUser.id]
+          [serialized, JSON.stringify(assessmentHistory), authorizedCase.id, req.authUser.id, riskLevel, ocrJson]
         );
       } else {
         await pool.query(
           `UPDATE pending_service_requests
            SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb,
-               assessment_result=$1::jsonb, assessment_status='ready',
+               assessment_result=$1::jsonb,
+               diy_risk_level=$5,
+               ocr_extracted=COALESCE($6::jsonb, ocr_extracted),
+               assessment_status='ready',
                assessment_error_code=NULL, assessment_completed_at=NOW(), updated_at=NOW()
            WHERE id=$3 AND homeowner_user_id=$4`,
-          [serialized, JSON.stringify(assessmentHistory), authorizedCase.id, req.authUser.id]
+          [serialized, JSON.stringify(assessmentHistory), authorizedCase.id, req.authUser.id, riskLevel, ocrJson]
         );
       }
     }
@@ -3477,6 +3512,8 @@ async function handleFixaAssessment(req, res) {
           ...shown,
         }
         : null,
+      preScreen,
+      ...(preScreen?.flagged ? { emergencyBanner: preScreen.banner } : {}),
       source: structured.source || 'fixera',
       assistant: 'Fixera',
       error: structured.error,
@@ -3518,7 +3555,7 @@ async function handleFixeraReassess(req, res) {
     let authorizedCase = null;
     let caseType = null;
     const { rows: managedRows } = await pool.query(
-      `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, ai_assessment, ai_assessment_history
+      `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, zip, clarification_round, ocr_extracted, ai_assessment, ai_assessment_history
          FROM managed_jobs WHERE id=$1 AND homeowner_user_id=$2`,
       [caseId, req.authUser.id]
     );
@@ -3527,7 +3564,7 @@ async function handleFixeraReassess(req, res) {
       caseType = 'managed_job';
     } else {
       const { rows: pendingRows } = await pool.query(
-        `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, ai_assessment, ai_assessment_history
+        `SELECT id, homeowner_user_id, property_id, equipment_key, category, title, description, media_data_url, media_type, zip, clarification_round, ocr_extracted, ai_assessment, ai_assessment_history
            FROM pending_service_requests WHERE id=$1 AND homeowner_user_id=$2`,
         [caseId, req.authUser.id]
       );
@@ -3596,6 +3633,7 @@ async function handleFixeraReassess(req, res) {
       excludeJobId: caseType === 'managed_job' ? caseId : null,
     });
     const result = await reassessRepair({
+      pool,
       category: authorizedCase.category,
       description: authorizedCase.description,
       observation,
@@ -3608,6 +3646,9 @@ async function handleFixeraReassess(req, res) {
       ].filter((url, i, all) => all.indexOf(url) === i).slice(0, MAX_CASE_PHOTOS),
       propertyId: propertyContext?.propertyId || null,
       property: propertyContext?.memory || null,
+      zip: authorizedCase.zip || null,
+      clarificationRound: Number(authorizedCase.clarification_round || 0),
+      ocrExtracted: authorizedCase.ocr_extracted || null,
       jobId: caseId,
       actor: 'homeowner',
       homeownerId: req.authUser.id,
@@ -3622,6 +3663,8 @@ async function handleFixeraReassess(req, res) {
         description: authorizedCase.description,
         aiAssessment: authorizedCase.ai_assessment,
         mediaType: newImages.length ? 'image' : authorizedCase.media_type,
+        zip: authorizedCase.zip || null,
+        clarification_round: Number(authorizedCase.clarification_round || 0),
       },
       locationContext: [
         propertyContext?.text || '',
@@ -3667,11 +3710,13 @@ async function handleFixeraReassess(req, res) {
     });
     if (result.assessment) {
       const assessmentHistory = appendAssessmentRevision(authorizedCase.ai_assessment_history, authorizedCase.ai_assessment);
+      const riskLevel = result.assessment.diy_risk_level || 'green';
+      const ocrJson = result.assessment.ocr_extracted ? JSON.stringify(result.assessment.ocr_extracted) : null;
       await pool.query(
         caseType === 'managed_job'
-          ? `UPDATE managed_jobs SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb, assessment_status='ready', assessment_error_code=NULL, assessment_completed_at=NOW(), updated_at=NOW() WHERE id=$3 AND homeowner_user_id=$4`
-          : `UPDATE pending_service_requests SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb, assessment_result=$1::jsonb, assessment_status='ready', assessment_error_code=NULL, assessment_completed_at=NOW(), updated_at=NOW() WHERE id=$3 AND homeowner_user_id=$4`,
-        [JSON.stringify(result.assessment), JSON.stringify(assessmentHistory), caseId, req.authUser.id]
+          ? `UPDATE managed_jobs SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb, diy_risk_level=$5, clarification_round=COALESCE(clarification_round, 0) + 1, ocr_extracted=COALESCE($6::jsonb, ocr_extracted), assessment_status='ready', assessment_error_code=NULL, assessment_completed_at=NOW(), updated_at=NOW() WHERE id=$3 AND homeowner_user_id=$4`
+          : `UPDATE pending_service_requests SET ai_assessment=$1::jsonb, ai_assessment_history=$2::jsonb, assessment_result=$1::jsonb, diy_risk_level=$5, clarification_round=COALESCE(clarification_round, 0) + 1, ocr_extracted=COALESCE($6::jsonb, ocr_extracted), assessment_status='ready', assessment_error_code=NULL, assessment_completed_at=NOW(), updated_at=NOW() WHERE id=$3 AND homeowner_user_id=$4`,
+        [JSON.stringify(result.assessment), JSON.stringify(assessmentHistory), caseId, req.authUser.id, riskLevel, ocrJson]
       );
     }
     return res.json({

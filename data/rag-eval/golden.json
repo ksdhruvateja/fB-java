@@ -1,0 +1,23 @@
+{
+  "about": "Fixera knowledge-search accuracy set. Each case is a real homeowner-style question with the document (and pages) that should answer it. 'expectNone' cases must return nothing after the relevance check (off-topic or look-alike equipment). Add ~20 cases per service as manuals are added; run with: npm run rag:eval",
+  "cases": [
+    { "id": "pw-noise", "category": "cleaning", "question": "My pressure washer is making a loud rattling noise and shaking a lot", "expect": { "title": "high pressure washer guide", "pages": [3] } },
+    { "id": "pw-pump-leak", "category": "cleaning", "question": "Water is dripping out of the pump on my pressure washer", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-pulsing", "category": "cleaning", "question": "The spray from my power washer keeps surging and pulsing", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-low-pressure", "category": "cleaning", "question": "pressure washer has very weak pressure, barely cleans", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-no-start", "category": "cleaning", "question": "electric pressure washer motor will not turn on when I plug it in", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-ladder", "category": "cleaning", "question": "Can I stand on a ladder to pressure wash my second floor siding?", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-garage-co", "category": "cleaning", "question": "Is it okay to run my gas pressure washer inside the garage when it rains?", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-before-use", "category": "cleaning", "question": "What should I check on my pressure washer before every use?", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-winter", "category": "cleaning", "question": "How do I store my pressure washer over the winter so it does not freeze?", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-unloader", "category": "cleaning", "question": "What does the unloader valve do on a pressure washer?", "expect": { "title": "high pressure washer guide", "pages": [1] } },
+    { "id": "pw-flow-rate", "category": "cleaning", "question": "What does the L/min flow rate number mean when buying a pressure washer?", "expect": { "title": "high pressure washer guide", "pages": [2] } },
+    { "id": "pw-injury", "category": "cleaning", "question": "The pressure washer spray hit my hand and made a small cut, is that serious?", "expect": { "title": "high pressure washer guide", "pages": [2, 3] } },
+    { "id": "pw-car", "category": "cleaning", "question": "Can I use a pressure washer to clean my car?", "expect": { "title": "high pressure washer guide", "pages": [1] } },
+
+    { "id": "neg-sink", "category": "plumbing", "question": "My kitchen sink drain is clogged and water will not go down", "expectNone": true },
+    { "id": "neg-furnace", "category": "hvac", "question": "Furnace clicks but never lights, no heat in the house", "expectNone": true },
+    { "id": "neg-washing-machine", "category": "appliances", "question": "My washing machine will not drain and stops mid cycle", "expectNone": true, "why": "look-alike: a washing machine is not a pressure washer" },
+    { "id": "neg-bread", "category": "", "question": "How do I bake sourdough bread at high altitude", "expectNone": true }
+  ]
+}

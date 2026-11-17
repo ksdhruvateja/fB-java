@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { listKnowledgeEntries, normalizeKnowledgeEntry, retrieveGlobalKnowledge, writeKnowledgeEntry } from './knowledgeWriter.js';
 
-test('global knowledge is draft by default and only active reviewed entries are retrieved', async () => {
+test('global knowledge is active by default (admin uploads go live) and only active entries are retrieved', async () => {
   const normalized = normalizeKnowledgeEntry({
     title: 'Refrigerator airflow checks',
     category: 'appliances',
@@ -11,7 +11,7 @@ test('global knowledge is draft by default and only active reviewed entries are 
     homeownerUserId: 123,
     propertyId: 456,
   });
-  assert.equal(normalized.status, 'draft');
+  assert.equal(normalized.status, 'active');
   assert.deepEqual(normalized.tags, ['refrigerator', 'cooling']);
   assert.equal('propertyId' in normalized, false);
 

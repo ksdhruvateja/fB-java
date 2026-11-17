@@ -1,0 +1,157 @@
+/**
+ * Phase 6.6 & Phase 7 Mode B Enrichment:
+ * Builds a structured Professional Job Brief, attaches explicit estimate range,
+ * and queries approved, dispatch-eligible contractors matched by trade and ZIP.
+ */
+
+import { filterEligibleContractors, rankEligibleContractors } from '../../contractor-matching.js';
+import { getServicePolicy } from '../policies/servicePolicies.js';
+
+export async function matchContractorsForAssessment(pool, { category = '', zip = '', cityStateZip = '', limit = 5 } = {}) {
+  if (!pool) return [];
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, role, name, company_name, trade, compliance_status, service_zips, dispatch_eligible, is_blocked
+         FROM users
+        WHERE role = 'contractor'
+          AND COALESCE(is_blocked, false) = false
+        LIMIT 200`
+    );
+    const job = {
+      category: category || 'Other',
+      zip: zip || null,
+      city_state_zip: cityStateZip || zip || '',
+    };
+    const eligible = filterEligibleContractors(rows, job, { requireCompliance: true });
+    const ranked = rankEligibleContractors(eligible, job);
+    return ranked.slice(0, Math.max(1, Math.min(10, Number(limit) || 5))).map(({ contractor, score }) => ({
+      id: Number(contractor.id),
+      name: contractor.company_name || contractor.name,
+      trade: contractor.trade || null,
+      matchScore: score,
+      dispatchEligible: Boolean(contractor.dispatch_eligible),
+      complianceStatus: contractor.compliance_status || null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** Hazard / risk-factor → the trade that can legally and safely do the work. */
+const HAZARD_TRADES = [
+  [['GAS', 'gas'], 'licensed_gas_technician'],
+  [['LIVE_ELECTRICAL', 'FLOOD_ELECTRICAL', 'mains_electrical', 'water_near_electrical'], 'electrician'],
+  [['REFRIGERANT', 'refrigerant_sealed_system'], 'hvac_tech'],
+  [['GARAGE_SPRING', 'garage_spring'], 'garage_door_technician'],
+  [['SEWAGE', 'BIOHAZARD', 'sanitation', 'pressurized_hot_water'], 'licensed_plumber'],
+  [['HEIGHT', 'working_at_height'], 'roofer'],
+  [['STRUCTURAL', 'structural'], 'structural_contractor'],
+  [['hazardous_material'], 'abatement_specialist'],
+  [['CO'], 'hvac_tech'],
+  [['FIRE', 'EMERGENCY'], 'licensed_contractor'],
+];
+const GENERIC_TRADES = new Set(['', 'handyman', 'general', 'other']);
+const URGENT_HAZARDS = new Set(['GAS', 'FIRE', 'CO', 'LIVE_ELECTRICAL', 'FLOOD_ELECTRICAL', 'STRUCTURAL', 'SEWAGE', 'gas', 'mains_electrical', 'water_near_electrical']);
+const URGENCY_RANK = { low: 0, medium: 1, high: 2, emergency: 3 };
+
+function hazardCodes(assessment) {
+  const s = assessment?.diy_safety || {};
+  return [
+    ...(s.hazards || []),
+    ...(s.reason_codes || []),
+    ...(s.factors || []).filter((f) => f.severity === 'high' || f.severity === 'critical').map((f) => f.code),
+  ].map(String);
+}
+
+/** Trade for the brief: the model's specific trade, else the trade the hazard requires, else policy. */
+function briefTrade(assessment, policy) {
+  const codes = hazardCodes(assessment);
+  const hazardTrade = HAZARD_TRADES.find(([keys]) => keys.some((k) => codes.includes(k) || codes.includes(k.toUpperCase())))?.[1];
+  const modelTrade = String(assessment?.recommended_trade || '').toLowerCase();
+  if (hazardTrade && GENERIC_TRADES.has(modelTrade)) return hazardTrade;
+  if (!GENERIC_TRADES.has(modelTrade)) return modelTrade;
+  return hazardTrade || policy.recommendedTrade || 'handyman';
+}
+
+function briefUrgency(assessment) {
+  const model = String(assessment?.urgency || 'medium').toLowerCase();
+  const codes = hazardCodes(assessment);
+  const floor = assessment?.diy_safety?.decision === 'emergency' || assessment?.output_mode === 'emergency'
+    ? 'emergency'
+    : codes.some((c) => URGENT_HAZARDS.has(c)) ? 'high' : 'medium';
+  return (URGENCY_RANK[model] ?? 1) >= URGENCY_RANK[floor] ? model : floor;
+}
+
+/**
+ * Scope = what is wrong (diagnosis + evidence), never how to fix it: the model's
+ * recommended_fix is a how-to and would leak DIY instructions into Mode B.
+ */
+function briefScope(assessment, job) {
+  const cause = Array.isArray(assessment?.likely_causes) && assessment.likely_causes[0]
+    ? ` Likely cause: ${String(assessment.likely_causes[0]).replace(/\.$/, '')}.`
+    : '';
+  const base = String(assessment?.summary || job?.description || 'Repair requested.').trim();
+  return `${base}${cause} Professional to inspect on site and confirm the repair.`.slice(0, 600);
+}
+
+export async function buildModeBProfessionalBrief(pool, {
+  assessment,
+  job = {},
+  ocrExtracted = null,
+  pricing = null,
+  zip = '',
+  cityStateZip = '',
+} = {}) {
+  const policy = getServicePolicy(assessment?.category || job?.category || '');
+  const low = pricing?.customer_retail_estimate_low ?? null;
+  const high = pricing?.customer_retail_estimate_high ?? null;
+  const matched = await matchContractorsForAssessment(pool, {
+    category: policy.name || assessment?.category || job?.category || '',
+    zip: zip || job?.zip || '',
+    cityStateZip: cityStateZip || job?.city_state_zip || '',
+  });
+
+  return {
+    professional_required: true,
+    job_brief: {
+      trade: briefTrade(assessment, policy),
+      service_group: policy.specialist?.label || null,
+      scope_summary: briefScope(assessment, job),
+      urgency: briefUrgency(assessment),
+      equipment_context: ocrExtracted || null,
+      observed_evidence: Array.isArray(assessment?.observed_evidence) ? assessment.observed_evidence.slice(0, 8) : [],
+      clarification_limit_reached: Boolean(assessment?.diy_safety?.clarification_limit_reached),
+    },
+    estimated_cost_range: low != null && high != null
+      ? {
+          currency: 'USD',
+          low: Number(low),
+          high: Number(high),
+          label: 'Estimated local labor + parts (estimate only, not a binding quote)',
+          assumptions: pricing?.assumptions || [
+            'Includes preliminary local diagnostic and standard repair labor range.',
+            'Final quote depends on on-site contractor inspection and parts availability.',
+          ],
+        }
+      : null,
+    matched_contractors: matched,
+    no_matched_contractors_note: matched.length
+      ? null
+      : 'No dispatch-eligible contractors are currently matched to this ZIP/trade; FixBridge dispatch ops will assign an approved specialist.',
+  };
+}
+
+
+/**
+ * Keep the top-level answer consistent with the Mode B brief: the homeowner must never see
+ * "handyman / medium" on the summary while the brief says "licensed gas technician / high".
+ */
+export function alignAssessmentWithBrief(assessment) {
+  const brief = assessment?.mode_b_professional?.job_brief;
+  if (!assessment || !brief) return assessment;
+  if (brief.trade) assessment.recommended_trade = brief.trade;
+  if (brief.urgency && (URGENCY_RANK[brief.urgency] ?? 0) > (URGENCY_RANK[String(assessment.urgency || '').toLowerCase()] ?? 0)) {
+    assessment.urgency = brief.urgency;
+  }
+  return assessment;
+}

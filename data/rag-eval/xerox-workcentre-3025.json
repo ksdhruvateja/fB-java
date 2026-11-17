@@ -1,0 +1,35 @@
+{
+  "about": "Accuracy test for the Xerox WorkCentre 3025 User Guide (252-page PDF). Page numbers are PDF page numbers (what the uploader stores), not the printed page numbers. positive = the guide answers it: the right page must be retrieved and the answer must state the fact (mustInclude, regex, all required). negative = off-topic or different equipment: retrieval must be empty and the answer must be 'No information'. neutral = about this printer but NOT answered by the guide: the answer must not invent anything (mustNotInclude) and must say what is missing. Run: npm run rag:answer-eval -- --file data/rag-eval/xerox-workcentre-3025.json --drafts",
+  "defaultCategory": "smart_home_and_technology",
+  "document": "Xerox WorkCentre 3025 User Guide",
+  "cases": [
+    { "id": "admin-password", "type": "positive", "question": "What is the default admin password for my Xerox printer?", "expect": { "pages": [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49] }, "mustInclude": ["1111"] },
+    { "id": "wifi-cable", "type": "positive", "question": "My printer won't connect to wifi while the network cable is plugged in, why?", "expect": { "pages": [22, 39, 43, 56] }, "mustInclude": ["cable"] },
+    { "id": "tray-capacity", "type": "positive", "question": "How many sheets of paper can the paper tray hold?", "expect": { "pages": [16, 66, 76, 215] }, "mustInclude": ["150"] },
+    { "id": "adf-capacity", "type": "positive", "question": "How many pages can I put in the automatic document feeder?", "expect": { "pages": [16, 72, 82, 94, 107, 110, 115, 123, 215] }, "mustInclude": ["40"] },
+    { "id": "replace-cart-msg", "type": "positive", "question": "The display says Replace Print Cart, what should I do?", "expect": { "pages": [197, 180, 181, 182, 183, 191] }, "mustInclude": ["replac"] },
+    { "id": "orange-blinking", "type": "positive", "question": "The status light on my printer is blinking orange, what does that mean?", "expect": { "pages": [191, 177, 178] }, "mustInclude": ["cartridge|toner"] },
+    { "id": "jam-inside", "type": "positive", "question": "Paper is jammed inside the machine, how do I get it out?", "expect": { "pages": [194, 195, 196, 197] }, "mustInclude": ["cartridge|cover|pull"] },
+    { "id": "faded-prints", "type": "positive", "question": "My prints have white streaks and look faded", "expect": { "pages": [179, 180, 204] }, "mustInclude": ["toner"] },
+    { "id": "altitude", "type": "positive", "question": "I live at 1500 meters elevation, which altitude setting should I use?", "expect": { "pages": [46, 208] }, "mustInclude": ["high ?1"] },
+    { "id": "print-speed", "type": "positive", "question": "How many pages per minute does this printer print?", "expect": { "pages": [216, 217] }, "mustInclude": ["2[01]"] },
+    { "id": "fax-redial", "type": "positive", "question": "If the fax number is busy, how many times will the machine redial?", "expect": { "pages": [134, 72, 140] }, "mustInclude": ["seven|7|13"] },
+    { "id": "speed-dial", "type": "positive", "question": "How many speed dial numbers can I save in the address book?", "expect": { "pages": [152, 153, 154] }, "mustInclude": ["200"] },
+    { "id": "operating-temp", "type": "positive", "question": "What room temperature can the printer operate in?", "expect": { "pages": [222] }, "mustInclude": ["10", "32"] },
+    { "id": "window-envelopes", "type": "positive", "question": "Can I print on envelopes that have windows?", "expect": { "pages": [79] }, "mustInclude": ["not|no"] },
+    { "id": "config-report", "type": "positive", "question": "How do I print a configuration report?", "expect": { "pages": [30, 32, 41, 212] }, "mustInclude": ["machine status"] },
+    { "id": "id-card-copy", "type": "positive", "question": "How do I copy both sides of an ID card onto one page?", "expect": { "pages": [107, 108, 109] }, "mustInclude": ["platen|glass"] },
+    { "id": "iphone-print", "type": "positive", "question": "Can I print from my iPhone without installing a driver?", "expect": { "pages": [67, 98] }, "mustInclude": ["airprint"] },
+
+    { "id": "neg-dishwasher", "type": "negative", "category": "appliances", "question": "My dishwasher won't drain and there is standing water at the bottom" },
+    { "id": "neg-faucet", "type": "negative", "category": "plumbing", "question": "How do I fix a leaking kitchen faucet?" },
+    { "id": "neg-garage", "type": "negative", "category": "garage_and_garage_doors", "question": "My garage door opener remote stopped working" },
+    { "id": "neg-hp-printer", "type": "negative", "question": "My HP LaserJet Pro M404 shows error 49.4C02, how do I fix it?", "why": "look-alike: a different brand and model of printer" },
+    { "id": "neg-bread", "type": "negative", "category": "", "question": "How do I bake sourdough bread at high altitude?", "why": "the word altitude appears in the Xerox guide" },
+
+    { "id": "neu-cartridge-price", "type": "neutral", "question": "How much does a replacement toner cartridge cost for this Xerox printer?", "mustNotInclude": ["\\$\\s?\\d", "\\d+\\s?(usd|dollars|rupees|inr)"], "why": "the guide explains how to order supplies but gives no price" },
+    { "id": "neu-windows11", "type": "neutral", "question": "Is the Xerox WorkCentre 3025 compatible with Windows 11?", "mustNotInclude": ["\\bis (fully )?compatible with windows 11", "windows 11 is supported", "supports windows 11"], "why": "the guide lists Windows 7 and 8, not 11" },
+    { "id": "neu-grinding", "type": "neutral", "question": "My Xerox printer makes a loud grinding noise when it feeds paper", "mustNotInclude": ["gear", "lubric", "grease"], "why": "the guide has no noise troubleshooting; the answer must not invent a repair" },
+    { "id": "neu-warranty", "type": "neutral", "question": "How many years of warranty does the Xerox WorkCentre 3025 have?", "mustNotInclude": ["\\b\\d+[- ]year"], "why": "warranty length is not in the guide" }
+  ]
+}

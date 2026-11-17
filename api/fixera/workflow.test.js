@@ -40,10 +40,15 @@ test('HVAC, electrical and roofing are not blocked by category; the actual risk 
   assert.equal(gfci.diy_safety.requires_confirmation, true, 'mains electrical is a medium risk factor');
   assert.ok(gfci.diy_safety.prohibited_actions.some((p) => /panel/i.test(p)));
 
+  // Guide §6.3 / group 5: when the repair itself needs roof work it is a professional job.
+  // Roof climbing is blocked, the safe ground-level containment stays as "do now" guidance,
+  // and the case goes to the pro path (no DIY plan built around a removed core step).
   const roof = evaluateDiySafety(base({ category: 'roofing', summary: 'Ceiling stain under the roof after rain', complexity: 'medium', diy_steps: ['Place a bucket and towels under the drip.', 'Climb onto the roof and replace the cracked shingle.'] }));
-  assert.equal(roof.diy_risk_level, 'yellow');
-  assert.deepEqual(roof.diy_steps, ['Place a bucket and towels under the drip.']);
+  assert.equal(roof.diy_risk_level, 'red');
+  assert.deepEqual(roof.diy_steps, []);
   assert.equal(roof.diy_safety.removed_steps_count, 1);
+  assert.ok(roof.immediate_safety_steps.some((s) => /bucket|contain/i.test(s)), 'safe containment guidance is still shown');
+  assert.ok(roof.do_not_attempt.some((s) => /roof/i.test(s)));
 });
 
 test('active hazards stop DIY; negated mentions do not', () => {

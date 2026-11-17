@@ -133,7 +133,8 @@ import SafetyConcernModal from "./diy/SafetyConcernModal";
 import { DiyPartsCostCard, DiySafetyRationaleCard, FollowUpMaintenanceCard } from "./diy/AssessmentInsightCards";
 import { ConfirmQuestionsCard, MorePhotosModal, RecommendedFixPanel, fixeraQuestions, type PlanAssessment } from "./diy/AssessmentPlan";
 import DiyGuidedSafetyBar from "./DiyGuidedSafetyBar";
-import DiyEmergencyBanner from "./DiyEmergencyBanner";
+import { AssessmentHazardBanner, InstantHazardBanner, ProBriefCard } from "./diy/FixeraSafetyAlerts";
+import type { PreScreenResult } from "./managedJobs";
 import DiyStopProfessionalBar from "./DiyStopProfessionalBar";
 import DiySafetyFeedback from "./DiySafetyFeedback";
 import DiyIncidentReportForm from "./DiyIncidentReportForm";
@@ -568,6 +569,22 @@ export default function HomeownerDashboard({
   const [assessmentFollowUpPhotos, setAssessmentFollowUpPhotos] = useState<string[]>([]);
   const [assessmentFollowUpPhotoConfirmed, setAssessmentFollowUpPhotoConfirmed] = useState(false);
   const [assessLoadingStep, setAssessLoadingStep] = useState<number | null>(null);
+  // The result screen must survive leaving the page: the request id is kept per browser tab and
+  // reloaded from the server when the homeowner comes back (Back button, reload, or the card below).
+  const lastAssessmentKey = `fixbridge:last-assessment-job:${user.id}`;
+  const lastAssessmentKeyRef = useRef(lastAssessmentKey);
+  lastAssessmentKeyRef.current = lastAssessmentKey;
+  const [restoreReportJobId, setRestoreReportJobId] = useState<number | null>(null);
+  const [lastAssessmentJobId, setLastAssessmentJobId] = useState<number | null>(() => {
+    try {
+      const v = Number(sessionStorage.getItem(`fixbridge:last-assessment-job:${user.id}`));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  /** Phase 2.3 instant hazard screen for the assessment in progress (shown before the AI finishes). */
+  const [instantHazard, setInstantHazard] = useState<PreScreenResult | null>(null);
   const [hireScreenOpen, setHireScreenOpen] = useState(false);
   const [intakeDraftSavedAt, setIntakeDraftSavedAt] = useState<string | null>(null);
   const [hasIntakeDraft, setHasIntakeDraft] = useState(false);
@@ -616,6 +633,7 @@ export default function HomeownerDashboard({
   const [safetyConcernBusy, setSafetyConcernBusy] = useState(false);
   const afterSafetyConfirmRef = useRef<(() => void) | null>(null);
   const safetyConcernShownRef = useRef<Set<number>>(new Set());
+  const safetyConfirmedJobsRef = useRef<Set<number>>(new Set());
   const [diyJudgmentChecked, setDiyJudgmentChecked] = useState(false);
   const [diyAbilityChecked, setDiyAbilityChecked] = useState(false);
   const [diyConsentBusy, setDiyConsentBusy] = useState(false);
@@ -728,6 +746,9 @@ export default function HomeownerDashboard({
   /** Opens the safety-concern popup first when one is pending. Returns true if it did. */
   function requireSafetyConfirmation(after?: () => void): boolean {
     if (!safetyConfirmationPending(activeJob)) return false;
+    // The retried action ("after") runs with the job as it was before the confirmation was saved,
+    // so trust the confirmations saved in this session rather than that older copy.
+    if (activeJob && safetyConfirmedJobsRef.current.has(activeJob.id)) return false;
     afterSafetyConfirmRef.current = after || null;
     setSafetyConcernOpen(true);
     return true;
@@ -743,6 +764,7 @@ export default function HomeownerDashboard({
       return;
     }
     setSafetyConcernOpen(false);
+    if (decision === "continue") safetyConfirmedJobsRef.current.add(activeJob.id);
     if (r.job) {
       const updated = r.job;
       setActiveJob((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
@@ -920,6 +942,13 @@ export default function HomeownerDashboard({
   /** Sends the homeowner's answers (and any new photos, shown as thumbnails before sending) to Fixera. */
   useEffect(() => {
     const stage = activeJob?.aiAssessment?.assessment_stage;
+    // The one place that opens/closes the "needs more" pop-up: open while Fixera still needs
+    // answers or photos, close as soon as a reassessment produces a result.
+    if (activeJob && stage !== "needs_more_info" && morePhotosShownForRef.current?.startsWith(`${activeJob.id}:`)) {
+      morePhotosShownForRef.current = "";
+      setMorePhotosOpen(false);
+      return;
+    }
     if (!activeJob || stage !== "needs_more_info" || tab !== "report") return;
     const key = `${activeJob.id}:${activeJob.updatedAt || ""}`;
     if (morePhotosShownForRef.current === key) return;
@@ -927,11 +956,11 @@ export default function HomeownerDashboard({
     setMorePhotosOpen(true);
   }, [activeJob, tab]);
 
-  async function submitAssessmentFollowUp(answersText?: string) {
+  async function submitAssessmentFollowUp(answersText?: string): Promise<boolean> {
     const text = (answersText ?? assessmentFollowUp).trim();
     if (!text && !assessmentFollowUpPhotos.length) {
       setError("Answer a question or add a photo before reassessing.");
-      return;
+      return false;
     }
     const succeeded = await reassessWithFixera(
       `Homeowner answers to Fixera's questions:\n${text || "No additional text; see the new photos."}`,
@@ -942,6 +971,7 @@ export default function HomeownerDashboard({
       setAssessmentFollowUpPhotos([]);
       setAssessmentFollowUpPhotoConfirmed(false);
     }
+    return Boolean(succeeded);
   }
 
   function openProfessionalFromDiy() {
@@ -1198,7 +1228,7 @@ export default function HomeownerDashboard({
     const nextTab = sanitizeDashTab(f.tab);
     setCareSection(propertyCareSectionForTab(nextTab));
     setTab(nextTab);
-    if (f.jobId !== undefined) setSelectedJobId(f.jobId);
+    if (f.jobId !== undefined && f.tab !== "report") setSelectedJobId(f.jobId);
     if (f.jobsSegment) setJobsSegment(sanitizeJobsSegment(f.jobsSegment));
     if (f.tab === "report") {
       const nextStep =
@@ -1206,6 +1236,17 @@ export default function HomeownerDashboard({
           ? (f.reportStep as ReportStep)
           : "intake";
       setStep(nextStep);
+      if (nextStep === "assessment") {
+        let id = Number(f.jobId) || 0;
+        if (!id) {
+          try {
+            id = Number(sessionStorage.getItem(lastAssessmentKeyRef.current)) || 0;
+          } catch {
+            id = 0;
+          }
+        }
+        setRestoreReportJobId(id > 0 ? id : null);
+      }
       setIntakePhase(normalizeIntakePhase(f.intakePhase));
       if (f.reportPath !== undefined) setReportPath(f.reportPath);
     }
@@ -1215,13 +1256,13 @@ export default function HomeownerDashboard({
     (): HomeownerNavFrame => ({
       role: "homeowner",
       tab,
-      jobId: tab === "jobs" ? selectedJobId : null,
+      jobId: tab === "jobs" ? selectedJobId : tab === "report" && step === "assessment" ? (activeJob?.id ?? null) : null,
       jobsSegment: tab === "jobs" ? jobsSegment : undefined,
       reportStep: tab === "report" ? step : undefined,
       intakePhase: tab === "report" && step === "intake" ? intakePhase : undefined,
       reportPath: tab === "report" ? reportPath : undefined,
     }),
-    [tab, selectedJobId, jobsSegment, step, intakePhase, reportPath]
+    [tab, selectedJobId, jobsSegment, step, intakePhase, reportPath, activeJob?.id]
   );
 
   const { goHome, goBack, canBack, navigateTo } = useDashboardNavigation(
@@ -2641,14 +2682,51 @@ export default function HomeownerDashboard({
 
   useEffect(() => {
     if (tab !== "report") return;
-    if (step === "assessment" && !activeJob && pendingServiceRequestId == null && !pendingAssessment && assessLoadingStep == null && !hireScreenOpen) {
+    if (step === "assessment" && !activeJob && restoreReportJobId == null && pendingServiceRequestId == null && !pendingAssessment && assessLoadingStep == null && !hireScreenOpen) {
       setStep("intake");
       setIntakePhase("describe");
     }
     if (step === "intake") {
       setIntakePhase((phase) => normalizeIntakePhase(phase));
     }
-  }, [tab, step, activeJob, pendingServiceRequestId, pendingAssessment, assessLoadingStep, hireScreenOpen]);
+  }, [tab, step, activeJob, restoreReportJobId, pendingServiceRequestId, pendingAssessment, assessLoadingStep, hireScreenOpen]);
+
+  // Remember the request shown on the result screen (per browser tab).
+  useEffect(() => {
+    if (tab !== "report" || step !== "assessment" || !activeJob?.id) return;
+    setLastAssessmentJobId(activeJob.id);
+    try {
+      sessionStorage.setItem(lastAssessmentKey, String(activeJob.id));
+    } catch {
+      /* private mode: in-memory only */
+    }
+  }, [tab, step, activeJob?.id, lastAssessmentKey]);
+
+  // Coming back to the result step with nothing loaded → reload the saved request from the server.
+  useEffect(() => {
+    if (tab !== "report" || step !== "assessment" || activeJob || restoreReportJobId == null) return;
+    let cancelled = false;
+    void getManagedJob(restoreReportJobId)
+      .then((r) => {
+        if (cancelled) return;
+        if (r?.ok && r.job) {
+          setActiveJob(r.job);
+          setSelectedJobId(r.job.id);
+        } else {
+          setStep("intake");
+          setIntakePhase("describe");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStep("intake");
+      })
+      .finally(() => {
+        if (!cancelled) setRestoreReportJobId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, step, activeJob, restoreReportJobId]);
 
   useEffect(() => {
     if (tab !== "report" || step !== "intake") return;
@@ -2882,6 +2960,7 @@ export default function HomeownerDashboard({
     );
 
     setAssessLoadingStep(0);
+    setInstantHazard(null);
 
     try {
       // ============================================================
@@ -2908,6 +2987,7 @@ export default function HomeownerDashboard({
               aiAssessmentConsent:
                 (aiAssessmentConsentRef.current as any) ??
                 undefined,
+              onPreScreen: setInstantHazard,
             }
           );
 
@@ -2977,6 +3057,7 @@ export default function HomeownerDashboard({
           aiAssessmentConsent:
             (aiAssessmentConsentRef.current as any) ??
             undefined,
+          onPreScreen: setInstantHazard,
         }
       );
 
@@ -3714,7 +3795,7 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
       <p className="mt-2 text-sm text-muted-foreground">{blurb}</p>
       <button
         type="button"
-        onClick={() => openRequestService}
+        onClick={() => openRequestService()}
         className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-white"
       >
         <PlusCircle size={16} /> Request Service
@@ -3738,6 +3819,9 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
       </button>
     </div>
   );
+
+  // RED / professional-only result: show one clear path (safety → brief → book a pro), no DIY UI.
+  const isRedResult = Boolean(activeJob) && (getHomeownerDiyRisk(activeJob) === "red" || activeJob?.aiAssessment?.output_mode === "pro_brief" || activeJob?.aiAssessment?.output_mode === "emergency");
 
   return (
     <ProFeatureProvider
@@ -4165,6 +4249,22 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                   </p>
                 ) : null}
 
+                {step === "intake" && !activeJob && lastAssessmentJobId ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+                    <span>Your last Fixera assessment is saved.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestoreReportJobId(lastAssessmentJobId);
+                        setStep("assessment");
+                      }}
+                      className="rounded-lg bg-[#FF4D1C] px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      View result
+                    </button>
+                  </div>
+                ) : null}
+
                 {step === "intake" && (
                   <HomeownerServiceIntake
                     intakePhase={intakePhase}
@@ -4412,7 +4512,9 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                           </div>
                         </div>
 
-                        {assessmentStringList(pendingAssessment.pendingServiceRequest.aiAssessment.immediate_safety_steps).length > 0 ? (
+                        <AssessmentHazardBanner assessment={pendingAssessment.pendingServiceRequest.aiAssessment} />
+                        <ProBriefCard assessment={pendingAssessment.pendingServiceRequest.aiAssessment} />
+                        {pendingAssessment.pendingServiceRequest.aiAssessment.diy_risk_level !== "red" && assessmentStringList(pendingAssessment.pendingServiceRequest.aiAssessment.immediate_safety_steps).length > 0 ? (
                           <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
                             <p className="font-medium">Safety steps</p>
                             <ul className="mt-1 list-disc pl-5">
@@ -4509,12 +4611,15 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                           </div>
                         ) : assessLoadingStep != null ||
                           (isAssessmentProcessing(activeJob) && !hasRenderableAssessment(activeJob) && assessInFlightRef.current === activeJob?.id) ? (
-                          <FixeraAnalysisExperience
-                            mediaUrl={activeJob?.mediaDataUrl || mediaDataUrl}
-                            mediaType={activeJob?.mediaType || mediaType}
-                            category={activeJob?.category || category}
-                            description={description}
-                          />
+                          <div className="space-y-4">
+                            <InstantHazardBanner preScreen={instantHazard} />
+                            <FixeraAnalysisExperience
+                              mediaUrl={activeJob?.mediaDataUrl || mediaDataUrl}
+                              mediaType={activeJob?.mediaType || mediaType}
+                              category={activeJob?.category || category}
+                              description={description}
+                            />
+                          </div>
                         ) : !hasRenderableAssessment(activeJob) ? (
                           <div className="space-y-4 rounded-[1.35rem] border border-border/70 bg-gradient-to-r from-background via-background to-[#FFF7F3] p-5 dark:to-[#241710]">
                             <div>
@@ -4600,8 +4705,13 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                 Using Fixera repair intelligence. Similar scenarios are compared for guidance. Learning improvements use validated outcomes, not automatic retraining on this photo.
                               </p>
                             </div>
-                            {/* Mode Selector Toggle */}
-                            <div className="flex border-b border-border">
+                            {/* RED safety alert + Mode B brief: visible on every tab and plan (never paywalled). */}
+                            <AssessmentHazardBanner assessment={activeJob.aiAssessment} />
+                            {activeJob.aiAssessment?.output_mode === "pro_brief" || activeJob.aiAssessment?.output_mode === "emergency" ? (
+                              <ProBriefCard assessment={activeJob.aiAssessment} />
+                            ) : null}
+                            {/* Mode Selector Toggle — hidden for RED: only the professional path applies */}
+                            {!isRedResult ? (<div className="flex border-b border-border">
                               <button
                                 type="button"
                                 onClick={() => setAssessmentMode("diy")}
@@ -4625,9 +4735,9 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                               >
                                 Hire a Professional
                               </button>
-                            </div>
+                            </div>) : null}
 
-                            {assessmentMode !== "expert" ? (
+                            {assessmentMode !== "expert" && !isRedResult ? (
                               <>
                                 <RecommendedFixPanel
                                   assessment={activeJob.aiAssessment as PlanAssessment}
@@ -4679,14 +4789,26 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                               open={morePhotosOpen}
                               requests={assessmentStringList(activeJob.aiAssessment?.evidence_check?.photo_requests)}
                               issues={assessmentStringList(activeJob.aiAssessment?.evidence_check?.photo_issue_text)}
-                              onUpload={() => { setMorePhotosOpen(false); followUpPhotoRef.current?.click(); }}
-                              onTakePhoto={() => { setMorePhotosOpen(false); followUpCameraRef.current?.click(); }}
+                              questions={activeJob.aiAssessment?.assessment_stage === "needs_more_info"
+                                ? fixeraQuestions(activeJob.aiAssessment?.needs_confirmation, activeJob.aiAssessment?.questions_needed)
+                                : []}
+                              photos={assessmentFollowUpPhotos}
+                              busy={diyChatBusy}
+                              // The pop-up stays open while photos are chosen so the list stays visible.
+                              onUpload={() => followUpPhotoRef.current?.click()}
+                              onTakePhoto={() => followUpCameraRef.current?.click()}
+                              onRemovePhoto={(index) => setAssessmentFollowUpPhotos((current) => current.filter((_, i) => i !== index))}
+                              // Closing/re-opening after the reassessment is handled by the effect above.
+                              onSubmit={(text) => void submitAssessmentFollowUp(text)}
                               onClose={() => setMorePhotosOpen(false)}
                               onHire={() => { setMorePhotosOpen(false); void stopDiyAndGetProfessional(); }}
                             />
 
-                            {assessmentMode === "expert" ? (
+                            {assessmentMode === "expert" || isRedResult ? (
                               <div className="space-y-4">
+                                {isRedResult ? (
+                                  <h3 className="text-base font-semibold">Next step: book a licensed professional</h3>
+                                ) : null}
                                 {activeJob ? (
                                   <ServiceTrackingCard
                                     job={jobs.find((j) => j.id === activeJob.id) || activeJob}
@@ -4708,6 +4830,8 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                     {dispatchSuccessMsg}
                                   </p>
                                 ) : null}
+                                {!isRedResult ? (
+                                  <>
                                 <p className="text-sm leading-relaxed">{activeJob.aiAssessment?.summary || "Assessment saved."}</p>
                                 <div className="grid gap-3 sm:grid-cols-3">
                                   <div className="rounded-md bg-muted/50 p-3 text-sm">
@@ -4739,6 +4863,8 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                   </div>
                                 )}
                                 <HomeownerLocalEstimate job={activeJob} />
+                                  </>
+                                ) : null}
                                 <div className="rounded-xl border border-border bg-card p-4 text-sm">
                                   <p className="font-semibold">Your existing assessment will be sent with the service request.</p>
                                   <p className="mt-1 text-muted-foreground">You do not need to re-enter the property, issue, or photos.</p>
@@ -4847,7 +4973,7 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                     const professionalOnly = risk === "red" && !showEmergency;
                                     return (
                                       <>
-                                        {showEmergency ? <DiyEmergencyBanner /> : null}
+                                        {/* Emergency alert now renders above the tabs (AssessmentHazardBanner). */}
                                         {diyUserStopActive ? (
                                           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-950 dark:text-amber-100">
                                             <p className="font-semibold">DIY paused</p>
@@ -5058,7 +5184,7 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                   </div>
                   <button
                     type="button"
-                    onClick={() => openRequestService}
+                    onClick={() => openRequestService()}
                     className="hidden sm:inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2.5 text-sm font-semibold text-white"
                   >
                     <PlusCircle size={16} /> New request

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { persistFixeraInteraction, recordFixeraInteraction } from './experience/store.js';
 import { rebuildUserProfile } from './user-profile.js';
+import { traceSpan } from '../fixbridge-ai/observability/langsmith.js';
 
 /*
  * Fixera learning loop (no model training happens here):
@@ -127,7 +128,17 @@ async function latestAssessmentInteraction(pool, jobId) {
  * Records what actually happened on a case and attaches it to the assessment it tests.
  * A professional's findings become the case's correction and put it back in the review queue.
  */
-export async function recordCaseOutcome(pool, { jobId, outcome, source, details = {}, actorUserId = null }) {
+/** Phase 9 (9.1–9.5): one LangSmith run per recorded repair outcome. */
+export async function recordCaseOutcome(pool, args = {}) {
+  return traceSpan('Phase 9 · Repair outcome & learning', () => recordCaseOutcomeInner(pool, args), {
+    runType: 'chain',
+    tags: ['phase-9', 'outcome'],
+    metadata: { phase: '9', guide_steps: '9.1–9.5', jobId: args.jobId ?? null, outcome: args.outcome ?? null, source: args.source ?? null },
+    inputs: { jobId: args.jobId ?? null, outcome: args.outcome ?? null, source: args.source ?? null },
+  });
+}
+
+async function recordCaseOutcomeInner(pool, { jobId, outcome, source, details = {}, actorUserId = null }) {
   if (!pool || !jobId || !OUTCOME_TYPES.has(outcome)) return null;
   const interactionId = await latestAssessmentInteraction(pool, jobId);
   const clean = {

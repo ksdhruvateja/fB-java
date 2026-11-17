@@ -87,13 +87,12 @@ test('Fixera falls back from the preferred OpenAI provider to OpenRouter with th
     assert.equal(result.assessment.safe_diy_allowed, false);
     assert.deepEqual(result.assessment.diy_steps, []);
     assert.ok(result.assessment.needs_confirmation.some((item) => item.includes('Confirm the category')));
-    assert.deepEqual(result.assessment.tools_required[0], {
-      name: 'Thermometer',
-      required: false,
-      reason: 'Confirm the temperature without opening the appliance.',
-    });
-    assert.equal(result.assessment.materials_needed[0].exact_part_confirmed, false);
-    assert.deepEqual(result.assessment.materials_needed[0].information_needed, ['Appliance model number']);
+    // Needs more info: every question is asked first; tools, parts and causes are withheld until answered.
+    assert.equal(result.assessment.assessment_stage, 'needs_more_info');
+    assert.deepEqual(result.assessment.tools_required, []);
+    assert.deepEqual(result.assessment.materials_needed, []);
+    assert.deepEqual(result.assessment.likely_causes, []);
+    assert.ok(result.assessment.questions_needed.some((q) => q.includes('interior temperature')));
     assert.deepEqual(result.providerAttempts.map((attempt) => [attempt.provider, attempt.success]), [
       ['openai', false],
       ['openrouter', true],

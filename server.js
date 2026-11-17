@@ -9,6 +9,7 @@ import { processDueServiceReminders } from './api/service-reminders.js';
 import { processComplianceExpirationAlerts } from './api/contractor-compliance-alerts.js';
 import { ensureAssessmentQueueSchema, startAssessmentQueueWorker } from './api/assessment-queue.js';
 import { attachAssessmentQueue, getAssessmentProcessor } from './api/assessment-worker.js';
+import { startModelCanaryScheduler } from './api/fixbridge-ai/observability/modelCanary.js';
 import { buildSitemapXml, renderPublicPageHtml } from './api/public-page-html.js';
 
 const PORT = process.env.PORT || process.env.API_PORT || 3001;
@@ -59,6 +60,7 @@ initDb()
     // Durable AI-assessment queue. Set FIXERA_WORKER_ENABLED=false on API-only instances when a
     // separate worker service runs (with FIXERA_QUEUE_EXTERNAL_WORKER=true on the API side).
     let queueWorker = null;
+    let modelCanary = null;
     const dbUrl = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
     if (dbUrl) {
       try {
@@ -89,6 +91,11 @@ initDb()
         );
       }
 
+      // Daily Fixera model-lifecycle canary + retirement alerts (guide §9.2 launch blocker).
+      if (process.env.FIXERA_CANARY_ENABLED !== 'false') {
+        modelCanary = startModelCanaryScheduler(pool);
+      }
+
       if (process.env.ENABLE_COMPLIANCE_EXPIRATION_POLL !== 'false') {
         const complianceIntervalMs = Number(process.env.COMPLIANCE_EXPIRATION_POLL_MS || 6 * 60 * 60 * 1000);
         const runComplianceSweep = () => {
@@ -110,6 +117,7 @@ initDb()
       shuttingDown = true;
       console.log(`[FixBridge API] ${signal} received; draining`);
       queueWorker?.stop();
+      modelCanary?.stop();
       server.close(() => {
         pool.end().catch(() => {}).finally(() => process.exit(0));
       });

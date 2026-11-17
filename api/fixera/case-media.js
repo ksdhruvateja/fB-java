@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { prepareStoredMedia, referenceForMediaRow, resolveMediaDataUrl } from '../media-store.js';
 
 export async function storeFixeraCaseMedia(pool, {
@@ -67,7 +67,13 @@ export async function storeFixeraCaseMedia(pool, {
       stored.bytes,
     ]
   );
-  if (rows[0]) rows[0].ref = referenceForMediaRow(rows[0]);
+  if (rows[0]) {
+    rows[0].ref = referenceForMediaRow(rows[0]);
+    rows[0].sha256 = createHash('sha256').update(Buffer.from(match[2], 'base64')).digest('hex');
+    if (typeof pool.connect === 'function' && rows[0].id) {
+      await pool.query(`UPDATE media_objects SET sha256=$1 WHERE id=$2`, [rows[0].sha256, rows[0].id]).catch(() => {});
+    }
+  }
   return rows[0] || null;
 }
 /** Photos per repair case that Fixera reads and the homeowner can attach at once. */

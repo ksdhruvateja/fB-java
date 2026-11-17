@@ -125,6 +125,41 @@ export type StructuredAssessment = {
   safety_confirmation?: { required: boolean; confirmed: boolean; declined?: boolean; confirmed_at?: string | null };
   diy_steps_withheld?: boolean;
   withheld_step_count?: number;
+  /** Assessment v2 outcome: Mode A (diy_plan), Mode B (pro_brief / emergency) or clarification. */
+  output_mode?: "diy_plan" | "pro_brief" | "emergency" | "clarification";
+  /** Why a case went to the professional path: safety | clarification_limit | guard_plan. */
+  red_reason?: "safety" | "clarification_limit" | "guard_plan";
+  mode_b_professional?: ModeBProfessional | null;
+  emergency_banner?: { title?: string; body?: string } | string | null;
+  pre_screen?: PreScreenResult | null;
+};
+
+/** Phase 2.3 instant pre-AI hazard screen, returned as soon as an assessment is requested. */
+export type PreScreenResult = {
+  flagged: boolean;
+  level: "red" | "green";
+  emergency: boolean;
+  reasonCodes: string[];
+  reasons: string[];
+  immediateSafetySteps: string[];
+  doNotAttempt: string[];
+  servicePolicy?: string;
+};
+
+/** Phase 7 Mode B: professional job brief, estimate range and matched approved pros. */
+export type ModeBProfessional = {
+  professional_required: true;
+  job_brief: {
+    trade: string;
+    service_group?: string | null;
+    scope_summary: string;
+    urgency: string;
+    observed_evidence?: string[];
+    clarification_limit_reached?: boolean;
+  };
+  estimated_cost_range: { currency: string; low: number; high: number; label: string; assumptions?: string[] } | null;
+  matched_contractors: Array<{ id: number; name: string; trade?: string | null; matchScore?: number }>;
+  no_matched_contractors_note?: string | null;
 };
 
 /** Photos per repair case (first upload and follow-up). */
@@ -155,6 +190,8 @@ export type EvidenceCheck = {
   photo_requests: string[];
   max_photos: number;
   message: string | null;
+  /** True when the 2-round clarification cap was reached and the case went to a professional. */
+  limit_reached?: boolean;
 };
 
 export type DiyPartsCostEstimate = {
@@ -852,6 +889,7 @@ export async function startManagedJobAssessment(
     assessmentStatus?: "processing" | "ready";
     job?: ManagedJob;
     jobId?: number;
+    preScreen?: PreScreenResult;
     code?: string;
     message?: string;
   }>(`/api/managed/jobs/${jobId}/assess`, {
@@ -865,15 +903,19 @@ export async function assessManagedJob(
   {
     force = false,
     aiAssessmentConsent,
+    onPreScreen,
   }: {
     force?: boolean;
     aiAssessmentConsent?: {
       assessmentInvocationId: string;
       consents: { AI_ASSESSMENT_ACK: true };
     };
+    /** Called immediately with the instant hazard screen, before the AI finishes. */
+    onPreScreen?: (preScreen: PreScreenResult) => void;
   } = {}
 ) {
   const started = await startManagedJobAssessment(jobId, { force, aiAssessmentConsent });
+  if (started.preScreen) onPreScreen?.(started.preScreen);
   if (!started.ok) {
     return { ok: false as const, code: started.code || ASSESSMENT_UNAVAILABLE_CODE, message: started.message || assessmentUnavailableMessage() };
   }
@@ -927,6 +969,7 @@ export async function startPendingServiceRequestAssessment(
     assessmentStatus?: "processing" | "ready";
     pendingServiceRequestId?: number;
     pendingServiceRequest?: Record<string, unknown>;
+    preScreen?: PreScreenResult;
     code?: string;
     message?: string;
   }>(
@@ -984,15 +1027,19 @@ export async function assessPendingServiceRequest(
   {
     force = false,
     aiAssessmentConsent,
+    onPreScreen,
   }: {
     force?: boolean;
     aiAssessmentConsent?: {
       assessmentInvocationId: string;
       consents: { AI_ASSESSMENT_ACK: true };
     };
+    /** Called immediately with the instant hazard screen, before the AI finishes. */
+    onPreScreen?: (preScreen: PreScreenResult) => void;
   } = {}
 ) {
   const started = await startPendingServiceRequestAssessment(pendingServiceRequestId, { force, aiAssessmentConsent, });
+  if (started.preScreen) onPreScreen?.(started.preScreen);
 
   if (!started.ok) {
     return {

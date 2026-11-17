@@ -1,0 +1,698 @@
+{
+  "ranAt": "2026-11-16T04:10:03.244Z",
+  "k": 6,
+  "drafts": true,
+  "results": [
+    {
+      "id": "admin-password",
+      "type": "positive",
+      "question": "What is the default admin password for my Xerox printer?",
+      "category": "smart_home_and_technology",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 6,
+      "answer": "The default administrator password for the Xerox printer is 1111 [1][2][3][5].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2,
+        3,
+        5
+      ],
+      "answerSources": [
+        42,
+        64,
+        160,
+        33,
+        39
+      ],
+      "vector": "used",
+      "retrievalMs": 21567,
+      "answerMs": 8245,
+      "problems": [
+        "retrieval: none of the expected pages 39/40/41/42/43/44/45/46/47/48/49 in top 6"
+      ],
+      "rank": null,
+      "pass": false
+    },
+    {
+      "id": "wifi-cable",
+      "type": "positive",
+      "question": "My printer won't connect to wifi while the network cable is plugged in, why?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.39 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 5,
+      "answer": "The printer will not connect to the wireless network while the network cable is attached because it cannot be used on a wired and wireless network at the same time [1][2]. If your printer is currently connected to the network with an Ethernet cable, you must unplug the cable [1].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2
+      ],
+      "answerSources": [
+        56,
+        39,
+        64,
+        54,
+        40
+      ],
+      "vector": "used",
+      "retrievalMs": 6064,
+      "answerMs": 6791,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "tray-capacity",
+      "type": "positive",
+      "question": "How many sheets of paper can the paper tray hold?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.76 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.215 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "In automatic mode, Tray 1 holds a maximum of 150 sheets of 20 lb (80 g/m²) bond paper, 1 transparency sheet, or 1 envelope [1]. It can also hold up to 10 sheets of special paper, including envelopes, labels, cardstock, and thick paper [2]. \n\nIn Manual Feeder mode, the tray holds 1 sheet of all media types [1].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2
+      ],
+      "answerSources": [
+        76,
+        215,
+        215,
+        76,
+        110
+      ],
+      "vector": "used",
+      "retrievalMs": 5171,
+      "answerMs": 7450,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "adf-capacity",
+      "type": "positive",
+      "question": "How many pages can I put in the automatic document feeder?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.82 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.115 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.118 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.16 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 2,
+      "answer": "The automatic document feeder can hold a maximum of 40 originals of 20 lb (80 g/m²) thickness [1][2][3][4][5].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "answerSources": [
+        82,
+        115,
+        118,
+        104,
+        16
+      ],
+      "vector": "used",
+      "retrievalMs": 5963,
+      "answerMs": 5737,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "replace-cart-msg",
+      "type": "positive",
+      "question": "The display says Replace Print Cart, what should I do?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.197 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 5,
+      "answer": "When the display shows \"Replace Print Cart.\", the print cartridge has reached the end of its lifespan and the printer stops printing [1]. A solid orange warning light also appears on the control panel [2]. \n\nTo resolve this issue, you should replace the print cartridge [1][2]. Follow the replacement instructions provided with the consumable or begin by lifting the top cover of the machine from under the control panel [2][4].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2,
+        4
+      ],
+      "answerSources": [
+        197,
+        178,
+        178,
+        180,
+        197
+      ],
+      "vector": "used",
+      "retrievalMs": 10423,
+      "answerMs": 8864,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "orange-blinking",
+      "type": "positive",
+      "question": "The status light on my printer is blinking orange, what does that mean?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.191 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.177 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 2,
+      "answer": "When the status light blinks orange, it means your print cartridge is low on toner and near its estimated end of life [1][2]. This indicates that it is time to order and prepare a new print cartridge for replacement [1][2]. Additionally, a message on the control panel's user interface will indicate that toner is low and to prepare a new cartridge [2]. You may temporarily increase printing quality by redistributing the toner [1].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2
+      ],
+      "answerSources": [
+        191,
+        177,
+        191,
+        178
+      ],
+      "vector": "used",
+      "retrievalMs": 5098,
+      "answerMs": 5370,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "jam-inside",
+      "type": "positive",
+      "question": "Paper is jammed inside the machine, how do I get it out?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.195 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.196 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "To clear a paper jam inside the machine:\n\n1. Open the top cover by lifting from under the center of the control panel [1].\n2. Reach into the blue area on the right marked ‘Open’ and lift up so the inside panel opens to reveal the print cartridge [1].\n3. Pull the print cartridge out, lifting it slightly at the front [1].\n4. Remove the jammed paper by gently pulling it out straight [4] (pull slowly and gently to avoid tearing [3]). Take care, as the fuser area is hot [1].\n5. Re-install the print cartridge by aligning its side tabs with the machine's grooves until it locks into place [4].\n6. Close the inside panel, then close the top cover [4].",
+      "coverage": "full",
+      "cited": [
+        1,
+        4,
+        3
+      ],
+      "answerSources": [
+        195,
+        198,
+        192,
+        196,
+        197
+      ],
+      "vector": "used",
+      "retrievalMs": 8554,
+      "answerMs": 5254,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "faded-prints",
+      "type": "positive",
+      "question": "My prints have white streaks and look faded",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.204 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.179 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "White streaks or faded printing indicate that the toner supply is low [2][4]. You can temporarily improve print quality by redistributing the remaining toner in the print cartridge [2][4]. If this does not improve print quality, install a new print cartridge [2].\n\nAdditional suggested solutions for light or faded print:\n• Ensure the paper meets specifications and is not too moist or rough [2].\n• If the entire page is light, turn off ECO mode and adjust the print resolution setting [2].\n• Replace the print cartridge if there is a combination of faded or smeared defects [2].",
+      "coverage": "full",
+      "cited": [
+        2,
+        4
+      ],
+      "answerSources": [
+        208,
+        204,
+        205,
+        179,
+        207
+      ],
+      "vector": "used",
+      "retrievalMs": 4675,
+      "answerMs": 8322,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "altitude",
+      "type": "positive",
+      "question": "I live at 1500 meters elevation, which altitude setting should I use?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.46 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 1,
+      "answer": "For an elevation of 1500 meters, which falls in the 1000 - 2000 M range, you should select the \"High 1\" altitude adjustment value [1].",
+      "coverage": "full",
+      "cited": [
+        1
+      ],
+      "answerSources": [
+        46,
+        67
+      ],
+      "vector": "used",
+      "retrievalMs": 6149,
+      "answerMs": 6090,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "print-speed",
+      "type": "positive",
+      "question": "How many pages per minute does this printer print?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.216 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 5,
+      "answer": "The Xerox WorkCentre 3025BI/NI prints at a simplex speed of up to 21 ppm (pages per minute) on Letter paper and up to 20 ppm on A4 paper [2].",
+      "coverage": "full",
+      "cited": [
+        2
+      ],
+      "answerSources": [
+        233,
+        216,
+        97,
+        214,
+        30
+      ],
+      "vector": "used",
+      "retrievalMs": 5098,
+      "answerMs": 5742,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "fax-redial",
+      "type": "positive",
+      "question": "If the fax number is busy, how many times will the machine redial?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.134 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 3,
+      "answer": "According to the factory default settings, if the dialed number is busy, the machine automatically redials up to seven times [1]. However, this setting can be changed to allow up to 13 redial attempts [1].",
+      "coverage": "full",
+      "cited": [
+        1
+      ],
+      "answerSources": [
+        134,
+        134,
+        72,
+        140
+      ],
+      "vector": "used",
+      "retrievalMs": 5249,
+      "answerMs": 5269,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "speed-dial",
+      "type": "positive",
+      "question": "How many speed dial numbers can I save in the address book?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.153 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.152 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "You can store up to 200 speed dial numbers as frequently-used fax addresses in the address book [1][2][4]. On the WorkCentre 3025NI, the address book can store up to 500 total entries, which includes these 200 Speed Dial numbers [4].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2,
+        4
+      ],
+      "answerSources": [
+        153,
+        153,
+        154,
+        152,
+        155
+      ],
+      "vector": "used",
+      "retrievalMs": 4662,
+      "answerMs": 5064,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "operating-temp",
+      "type": "positive",
+      "question": "What room temperature can the printer operate in?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.222 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 3,
+      "answer": "The printer can operate in temperatures between 10 and 32 degrees C (50 and 90 degrees F) [1]. Additionally, the printer should not be stored or operated in an extremely hot or cold environment [2].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2
+      ],
+      "answerSources": [
+        222,
+        226,
+        178,
+        226
+      ],
+      "vector": "used",
+      "retrievalMs": 4395,
+      "answerMs": 6428,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "window-envelopes",
+      "type": "positive",
+      "question": "Can I print on envelopes that have windows?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.79 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 5,
+      "answer": "No, you should not use envelopes with windows [1].",
+      "coverage": "full",
+      "cited": [
+        1
+      ],
+      "answerSources": [
+        79,
+        77,
+        81,
+        81,
+        86
+      ],
+      "vector": "used",
+      "retrievalMs": 3682,
+      "answerMs": 3232,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "config-report",
+      "type": "positive",
+      "question": "How do I print a configuration report?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.30 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.41 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.32 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.212 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 2,
+      "answer": "You can print a configuration report using either of the following methods:\n\n**Using the Menu button:**\n1. Press the Menu button on the control panel [1].\n2. Press the Up/Down arrows to scroll to the Information menu and select OK [1].\n3. Scroll to Configuration and select OK [1].\n4. Select OK to print [1].\n\n**Using the Machine Status button:**\n1. Press the Machine Status button on the control panel [2][3][4].\n2. Use the Up/Down arrows to select Information Pages, then press OK [2][3][4].\n3. Use the Up/Down arrows to select Configuration Page (or Configuration), then press OK [2][3][4].\n4. Select Yes at the prompt and press OK [2][4].",
+      "coverage": "full",
+      "cited": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "answerSources": [
+        30,
+        41,
+        32,
+        212,
+        212
+      ],
+      "vector": "used",
+      "retrievalMs": 5726,
+      "answerMs": 7100,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "id-card-copy",
+      "type": "positive",
+      "question": "How do I copy both sides of an ID card onto one page?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.109 [vector]",
+        "Xerox WorkCentre 3025 User Guide p.108 [vector]",
+        "Xerox WorkCentre 3025 User Guide p.108 [vector]"
+      ],
+      "droppedByRelevanceCheck": 1,
+      "answer": "To copy both sides of an ID card onto one page:\n\n1. Press **Copy** on the control panel, then press **Menu** [3][4].\n2. Use the up/down arrows to select **Layout** and press **OK** [4].\n3. Select **ID Card Copy** and press **OK** [2].\n4. Press **Menu** to return to the top level menu [2].\n5. Place the front side of the original face down on the platen glass (aligned with the tip of the registration arrow) and close the automatic document feeder [2].\n6. Press **Start**, then press **OK** when prompted on the control panel [2].\n7. Turn the original over, place the rear side face down on the platen glass, and close the automatic document feeder [2].\n8. Press **Start** on the control panel to begin copying [2].",
+      "coverage": "full",
+      "cited": [
+        3,
+        4,
+        2
+      ],
+      "answerSources": [
+        107,
+        109,
+        108,
+        108
+      ],
+      "vector": "used",
+      "retrievalMs": 6481,
+      "answerMs": 6756,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "iphone-print",
+      "type": "positive",
+      "question": "Can I print from my iPhone without installing a driver?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.67 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.98 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "Yes, you can print from an iPhone without installing a driver by using AirPrint, which is a software feature that allows for driverless printing from Apple iOS-based devices directly to AirPrint-enabled printers [1][3]. AirPrint supports iPhone 3GS or later running the latest version of iOS [1].\n\nFor AirPrint to work:\n- The iPhone and the printer must be on the same wireless network and subnet [1].\n- Both IPP and Bonjour (mDNS) protocols must be enabled [1].\n- The application you are using must support AirPrint [1].",
+      "coverage": "full",
+      "cited": [
+        1,
+        3
+      ],
+      "answerSources": [
+        67,
+        54,
+        98,
+        65,
+        63
+      ],
+      "vector": "used",
+      "retrievalMs": 4196,
+      "answerMs": 6627,
+      "problems": [],
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "id": "neg-dishwasher",
+      "type": "negative",
+      "question": "My dishwasher won't drain and there is standing water at the bottom",
+      "category": "appliances",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 0,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [],
+      "vector": "no_match",
+      "retrievalMs": 1729,
+      "answerMs": 1922,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neg-faucet",
+      "type": "negative",
+      "question": "How do I fix a leaking kitchen faucet?",
+      "category": "plumbing",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 0,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [],
+      "vector": "no_match",
+      "retrievalMs": 1729,
+      "answerMs": 1722,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neg-garage",
+      "type": "negative",
+      "question": "My garage door opener remote stopped working",
+      "category": "garage_and_garage_doors",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 0,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [],
+      "vector": "no_match",
+      "retrievalMs": 1711,
+      "answerMs": 1744,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neg-hp-printer",
+      "type": "negative",
+      "question": "My HP LaserJet Pro M404 shows error 49.4C02, how do I fix it?",
+      "category": "smart_home_and_technology",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 1,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [
+        197
+      ],
+      "vector": "used",
+      "retrievalMs": 4022,
+      "answerMs": 5062,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neg-bread",
+      "type": "negative",
+      "question": "How do I bake sourdough bread at high altitude?",
+      "category": "",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 0,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [],
+      "vector": "no_match",
+      "retrievalMs": 1666,
+      "answerMs": 1712,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neu-cartridge-price",
+      "type": "neutral",
+      "question": "How much does a replacement toner cartridge cost for this Xerox printer?",
+      "category": "smart_home_and_technology",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 6,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [
+        177,
+        176,
+        180,
+        181,
+        176
+      ],
+      "vector": "used",
+      "retrievalMs": 12420,
+      "answerMs": 7804,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neu-windows11",
+      "type": "neutral",
+      "question": "Is the Xerox WorkCentre 3025 compatible with Windows 11?",
+      "category": "smart_home_and_technology",
+      "retrieved": [],
+      "droppedByRelevanceCheck": 6,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [
+        219,
+        218,
+        112,
+        65,
+        66
+      ],
+      "vector": "used",
+      "retrievalMs": 8376,
+      "answerMs": 5526,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neu-grinding",
+      "type": "neutral",
+      "question": "My Xerox printer makes a loud grinding noise when it feeds paper",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.198 [vector+keyword_fts]",
+        "Xerox WorkCentre 3025 User Guide p.198 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 4,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [
+        198,
+        208,
+        199,
+        209,
+        198
+      ],
+      "vector": "used",
+      "retrievalMs": 9024,
+      "answerMs": 6553,
+      "problems": [],
+      "pass": true
+    },
+    {
+      "id": "neu-warranty",
+      "type": "neutral",
+      "question": "How many years of warranty does the Xerox WorkCentre 3025 have?",
+      "category": "smart_home_and_technology",
+      "retrieved": [
+        "Xerox WorkCentre 3025 User Guide p.176 [vector+keyword_fts]"
+      ],
+      "droppedByRelevanceCheck": 5,
+      "answer": "No information about this in the knowledge base.",
+      "coverage": "none",
+      "cited": [],
+      "answerSources": [
+        214,
+        36,
+        176,
+        34,
+        1
+      ],
+      "vector": "used",
+      "retrievalMs": 5153,
+      "answerMs": 4891,
+      "problems": [],
+      "pass": true
+    }
+  ]
+}

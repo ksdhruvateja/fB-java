@@ -1,0 +1,158 @@
+import { AlertOctagon, HardHat, ShieldAlert, Users } from "lucide-react";
+import type { ModeBProfessional, PreScreenResult, StructuredAssessment } from "../managedJobs";
+import { emergencyBannerCopy } from "../diySafetyCopy";
+
+function list(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+}
+
+/**
+ * Phase 2.3 / 6.5: RED alert with reviewed do-now / do-not guidance. Shown the moment the
+ * instant screen flags a hazard (before the AI finishes) and on every RED result, on every tab,
+ * regardless of plan — safety guidance is never behind a paywall.
+ */
+export function HazardAlert({
+  emergency,
+  reasons,
+  doNow,
+  doNot,
+  pending = false,
+}: {
+  emergency: boolean;
+  reasons?: string[];
+  doNow?: string[];
+  doNot?: string[];
+  pending?: boolean;
+}) {
+  const copy = emergencyBannerCopy();
+  const now = list(doNow);
+  const not = list(doNot);
+  return (
+    <div role="alert" className="rounded-xl border-2 border-red-600/50 bg-red-600/10 p-4 text-red-950 dark:text-red-50">
+      <div className="flex items-start gap-3">
+        <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden />
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-bold uppercase tracking-wide">
+            {emergency ? copy.title : "Stop — this needs a professional"}
+          </p>
+          <p className="mt-1 leading-relaxed">
+            {emergency
+              ? copy.body
+              : "Do not attempt this repair yourself. Follow the safety steps below while we prepare a professional request."}
+          </p>
+          {list(reasons).length ? (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
+              {list(reasons).slice(0, 4).map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          ) : null}
+          {now.length ? (
+            <div className="mt-3">
+              <p className="text-xs font-semibold uppercase tracking-wide">Do this now</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {now.map((s) => <li key={s}>{s}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {not.length ? (
+            <div className="mt-3">
+              <p className="text-xs font-semibold uppercase tracking-wide">Do NOT</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {not.map((s) => <li key={s}>{s}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {pending ? (
+            <p className="mt-3 text-xs opacity-80">Fixera is still reviewing your photos and will prepare a professional request.</p>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Instant pre-AI screen result → banner (renders nothing for a non-RED screen). */
+export function InstantHazardBanner({ preScreen }: { preScreen: PreScreenResult | null | undefined }) {
+  if (!preScreen || preScreen.level !== "red") return null;
+  return (
+    <HazardAlert
+      emergency={preScreen.emergency}
+      reasons={preScreen.reasons}
+      doNow={preScreen.immediateSafetySteps}
+      doNot={preScreen.doNotAttempt}
+      pending
+    />
+  );
+}
+
+/** RED assessment → banner, independent of which tab is open. */
+export function AssessmentHazardBanner({ assessment }: { assessment: StructuredAssessment | null | undefined }) {
+  if (!assessment || assessment.diy_risk_level !== "red") return null;
+  const emergency = assessment.output_mode === "emergency" || assessment.diy_safety?.decision === "emergency";
+  return (
+    <HazardAlert
+      emergency={emergency}
+      reasons={assessment.diy_safety?.reasons}
+      doNow={assessment.immediate_safety_steps}
+      doNot={(assessment as { do_not_attempt?: string[] }).do_not_attempt}
+    />
+  );
+}
+
+/**
+ * Phase 7.6–7.8 Mode B: professional job brief, estimate and matched approved pros.
+ * Never shows DIY steps.
+ */
+export function ProBriefCard({ assessment }: { assessment: StructuredAssessment | null | undefined }) {
+  const brief: ModeBProfessional | null | undefined = assessment?.mode_b_professional;
+  if (!assessment || !brief?.job_brief) return null;
+  const limitReached = assessment.red_reason === "clarification_limit" || brief.job_brief.clarification_limit_reached || assessment.evidence_check?.limit_reached;
+  const range = brief.estimated_cost_range;
+  const trade = String(brief.job_brief.trade || "").replace(/_/g, " ");
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 text-sm">
+      <div className="flex items-center gap-2">
+        <HardHat className="h-4 w-4 text-[#FF4D1C]" aria-hidden />
+        <p className="font-semibold">Professional job brief</p>
+      </div>
+      {limitReached ? (
+        <p className="mt-2 flex gap-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-950 dark:text-amber-100">
+          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
+          Fixera asked for clearer photos twice and still couldn&apos;t be sure, so an on-site professional is the safest next step.
+        </p>
+      ) : null}
+      <p className="mt-2 leading-relaxed">{brief.job_brief.scope_summary}</p>
+      <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+        <div className="rounded-md bg-muted/50 p-2">
+          <dt className="text-xs text-muted-foreground">Trade</dt>
+          <dd className="font-medium capitalize">{trade || "—"}</dd>
+        </div>
+        <div className="rounded-md bg-muted/50 p-2">
+          <dt className="text-xs text-muted-foreground">Urgency</dt>
+          <dd className="font-medium capitalize">{brief.job_brief.urgency || "—"}</dd>
+        </div>
+        <div className="rounded-md bg-muted/50 p-2">
+          <dt className="text-xs text-muted-foreground">Estimate</dt>
+          <dd className="font-medium">{range ? `$${range.low.toLocaleString()}–$${range.high.toLocaleString()}` : "After inspection"}</dd>
+        </div>
+      </dl>
+      {range?.label ? <p className="mt-1 text-xs text-muted-foreground">{range.label}</p> : null}
+      <div className="mt-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <Users className="h-3.5 w-3.5" aria-hidden /> Matched FixBridge professionals
+        </p>
+        {brief.matched_contractors?.length ? (
+          <ul className="mt-1 space-y-1">
+            {brief.matched_contractors.slice(0, 5).map((c) => (
+              <li key={c.id} className="flex items-center justify-between rounded-md bg-muted/40 px-2 py-1">
+                <span>{c.name}</span>
+                {c.trade ? <span className="text-xs capitalize text-muted-foreground">{String(c.trade).replace(/_/g, " ")}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-xs text-muted-foreground">{brief.no_matched_contractors_note || "FixBridge will assign an approved professional."}</p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -151,6 +151,12 @@ function loadInitialState(): {
     // Restore session from the secure token cache (no password stored here)
     const currentUser = getStoredUser();
 
+    // Direct staff sign-in URLs: /admin and /staff open the admin login (MFA still required).
+    const staffPath = window.location.pathname.replace(/\/+$/, "").toLowerCase();
+    if ((staffPath === "/admin" || staffPath === "/staff") && currentUser?.role !== "admin") {
+      return { page: "admin-login", marketingContext, currentUser };
+    }
+
     // A content page's own URL (e.g. /blog, /contact) always opens that page.
     const pathPage = publicContentPageForPath(window.location.pathname);
     if (pathPage) return { page: pathPage, marketingContext, currentUser };
@@ -1159,7 +1165,7 @@ export default function App() {
       <div
         ref={scrollRef}
         data-scroll-root
-        className="size-full overflow-y-auto overflow-x-hidden bg-background text-foreground [font-family:'DM_Sans',sans-serif] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="relative size-full overflow-y-auto overflow-x-hidden bg-background text-foreground [font-family:'DM_Sans',sans-serif] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onScroll={handleScroll}
       >
         {/* Marketing Nav */}

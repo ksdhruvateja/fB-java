@@ -89,11 +89,11 @@ export function RecommendedFixPanel({
   const safetySteps = strings(assessment.immediate_safety_steps);
   const stops = strings(assessment.stop_conditions);
   const checks = strings(assessment.completion_checks);
-  const headline =
-    fix?.summary ||
-    (needsMore
-      ? "Fixera needs a closer look before recommending a fix."
-      : assessment.summary || strings(assessment.likely_causes)[0] || "");
+  // Needs more info: questions first, no result. Never show the model's guessed fix here
+  // (older saved assessments still carry it).
+  const headline = needsMore
+    ? "Fixera needs a few answers before recommending a fix."
+    : fix?.summary || assessment.summary || strings(assessment.likely_causes)[0] || "";
 
   const badge: Record<string, { label: string; className: string; icon: ReactNode }> = {
     emergency: { label: "Act now", className: "bg-red-600 text-white", icon: <AlertOctagon className="h-3.5 w-3.5" /> },
@@ -114,7 +114,7 @@ export function RecommendedFixPanel({
           </span>
         </div>
         <p className="mt-2 text-lg font-semibold leading-snug text-foreground">{headline}</p>
-        {fix?.why ? <p className="mt-1.5 text-sm text-muted-foreground">{fix.why}</p> : null}
+        {fix?.why && !needsMore ? <p className="mt-1.5 text-sm text-muted-foreground">{fix.why}</p> : null}
         {!needsMore && (assessment.estimated_time || assessment.diy_difficulty) && approach === "diy" ? (
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {assessment.estimated_time ? (
@@ -359,49 +359,135 @@ export function ConfirmQuestionsCard({
   );
 }
 
-/** Pop-up asking for the specific photos Fixera needs before it gives a repair plan. */
+/**
+ * One pop-up with everything Fixera still needs: every photo it asks for and every question.
+ * The homeowner answers and adds photos here, then Fixera reassesses; no result is shown before.
+ * Every question needs an answer ("Not sure" counts); with no questions, at least one photo.
+ */
 export function MorePhotosModal({
   open,
   requests,
   issues,
+  questions = [],
+  photos = [],
+  busy = false,
   onUpload,
   onTakePhoto,
+  onRemovePhoto,
+  onSubmit,
   onClose,
   onHire,
 }: {
   open: boolean;
   requests: string[];
   issues: string[];
+  questions?: string[];
+  photos?: string[];
+  busy?: boolean;
   onUpload: () => void;
   onTakePhoto: () => void;
+  onRemovePhoto?: (index: number) => void;
+  onSubmit?: (answersText: string) => void;
   onClose: () => void;
   onHire: () => void;
 }) {
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  useEffect(() => setAnswers({}), [questions.join("|")]);
   if (!open) return null;
+  const unanswered = questions.filter((_, i) => !(answers[i] || "").trim()).length;
+  const canSubmit = !busy && (questions.length ? unanswered === 0 : photos.length > 0);
+  const submit = () => {
+    const text = questions
+      .map((q, i) => `Q: ${q}\nA: ${(answers[i] || "").trim()}`)
+      .join("\n\n");
+    onSubmit?.(text);
+  };
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 sm:items-center sm:p-4" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="more-photos-title" className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 sm:items-center sm:p-4" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="more-photos-title" className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-border p-5">
           <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF4D1C]/10 text-[#FF4D1C]"><Camera className="h-5 w-5" /></span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF4D1C]/10 text-[#FF4D1C]"><HelpCircle className="h-5 w-5" /></span>
             <div>
-              <h2 id="more-photos-title" className="text-base font-semibold">A few more photos for an accurate answer</h2>
+              <h2 id="more-photos-title" className="text-base font-semibold">Fixera needs a little more before it answers</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Fixera won't guess at a repair. To see the real situation and give you exact steps, it needs:
+                Fixera won't guess at a repair. Answer these{requests.length ? " and add the photos" : ""}, then it will check again and show your result.
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1 text-muted-foreground hover:bg-muted"><X className="h-4 w-4" /></button>
+          <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded-full p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"><X className="h-4 w-4" /></button>
         </div>
-        {requests.length ? (
-          <ol className="mt-4 list-decimal space-y-1.5 pl-5 text-sm">{requests.map((r) => <li key={r}>{r}</li>)}</ol>
-        ) : null}
-        {issues.length ? <p className="mt-3 text-xs text-muted-foreground">Current photos: {issues.join(" ")}</p> : null}
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <button type="button" onClick={onTakePhoto} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm font-semibold"><Camera className="h-4 w-4" /> Take photo</button>
-          <button type="button" onClick={onUpload} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF4D1C] px-3 py-2.5 text-sm font-semibold text-white"><ImagePlus className="h-4 w-4" /> Upload photos</button>
+
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+          {requests.length ? (
+            <section aria-label="Photos needed">
+              <p className="flex items-center gap-2 text-sm font-semibold"><Camera className="h-4 w-4 text-[#FF4D1C]" /> Photos needed</p>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm">{requests.map((r) => <li key={r}>{r}</li>)}</ol>
+              {issues.length ? <p className="mt-2 text-xs text-muted-foreground">Current photos: {issues.join(" ")}</p> : null}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" disabled={busy} onClick={onTakePhoto} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm font-semibold disabled:opacity-50"><Camera className="h-4 w-4" /> Take photo</button>
+                <button type="button" disabled={busy} onClick={onUpload} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm font-semibold disabled:opacity-50"><ImagePlus className="h-4 w-4" /> Upload photos</button>
+              </div>
+            </section>
+          ) : null}
+
+          {photos.length ? (
+            <div className="grid grid-cols-5 gap-2">
+              {photos.map((url, index) => (
+                <div key={`${index}-${url.length}`} className="relative">
+                  <img src={url} alt={`New photo ${index + 1}`} className="h-16 w-full rounded object-cover" />
+                  {onRemovePhoto ? (
+                    <button type="button" disabled={busy} onClick={() => onRemovePhoto(index)} aria-label={`Remove photo ${index + 1}`} className="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white">
+                      <X className="h-3 w-3" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {questions.length ? (
+            <section aria-label="Questions">
+              <p className="text-sm font-semibold">Questions ({questions.length - unanswered} of {questions.length} answered)</p>
+              <ol className="mt-3 space-y-3">
+                {questions.map((q, i) => (
+                  <li key={q} className="space-y-1.5">
+                    <label htmlFor={`fixera-modal-q-${i}`} className="block text-sm font-medium text-foreground">{i + 1}. {q}</label>
+                    <div className="flex gap-2">
+                      <input
+                        id={`fixera-modal-q-${i}`}
+                        value={answers[i] || ""}
+                        disabled={busy}
+                        onChange={(e) => setAnswers((a) => ({ ...a, [i]: e.target.value }))}
+                        maxLength={500}
+                        placeholder="Your answer"
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-[#FF4D1C]"
+                      />
+                      <button type="button" disabled={busy} onClick={() => setAnswers((a) => ({ ...a, [i]: "Not sure" }))} className="shrink-0 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+                        Not sure
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
         </div>
-        <button type="button" onClick={onHire} className="mt-3 w-full text-center text-sm font-medium text-muted-foreground underline-offset-2 hover:underline">Hire a professional instead</button>
+
+        <div className="space-y-2 border-t border-border p-5">
+          {onSubmit ? (
+            <button type="button" disabled={!canSubmit} onClick={submit} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF4D1C] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {busy ? "Fixera is checking again..." : "Update my assessment"}
+            </button>
+          ) : null}
+          {onSubmit && !canSubmit && !busy ? (
+            <p className="text-center text-xs text-muted-foreground">
+              {questions.length ? `Answer all ${questions.length} questions to continue ("Not sure" is fine).` : "Add at least one photo to continue."}
+            </p>
+          ) : null}
+          <button type="button" disabled={busy} onClick={onHire} className="w-full text-center text-sm font-medium text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50">Hire a professional instead</button>
+        </div>
       </div>
     </div>
   );
@@ -415,5 +501,6 @@ export function fixeraQuestions(needsConfirmation: unknown, questionsNeeded: unk
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, 6);
+  });
+  // All questions are shown: Fixera must get every answer it needs before showing a result.
 }

@@ -13,5 +13,5 @@ export {
   getFixaHealth,
   getFixaAdminProviders,
   FIXA_UNAVAILABLE,
-} from './core.js';
-export { listFixaProviders } from './providers.js';
+  listFixaProviders,
+} from '../fixbridge-ai/index.js';

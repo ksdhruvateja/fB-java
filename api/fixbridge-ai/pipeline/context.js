@@ -1,7 +1,9 @@
-/** Normalized Fixa context. Only fields needed for the current task. */
+/**
+ * Normalized context builder for the FixBridge AI pipeline.
+ */
 
-import { jobMemoryFromRecord } from '../memory/jobMemory.js';
-import { propertyMemoryFromRecord } from '../memory/propertyMemory.js';
+import { jobMemoryFromRecord } from '../../fixa/memory/jobMemory.js';
+import { propertyMemoryFromRecord } from '../../fixa/memory/propertyMemory.js';
 
 export function buildFixaContext(input = {}, task = 'repair_assessment') {
   const job = input.job || {};
@@ -30,3 +32,4 @@ export function buildFixaContext(input = {}, task = 'repair_assessment') {
     membershipRelevant: Boolean(input.homeCarePro),
   };
 }
+
