@@ -1,6 +1,7 @@
 // A database set up by an earlier release (schema version already recorded) must still receive new
 // columns and tables on the next start. Needs FIXERA_TEST_DATABASE_URL (real PostgreSQL); the test works in
 // its own scratch database so it never disturbs tables other test files are using.
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -17,9 +18,9 @@ const scratchUrl = () => {
   return url.toString();
 };
 const startOnce = () => run('node', ['-e', "import('./api/app.js').then(async (m) => { await m.initDb(); await m.pool.end(); process.exit(0); })"], {
-  cwd: new URL('..', import.meta.url).pathname,
+  cwd: fileURLToPath(new URL('..', import.meta.url)),
   env: { ...process.env, NEON_DATABASE_URL: scratchUrl(), SESSION_SECRET: 'schema-upgrade-test' },
-  timeout: 240000,
+  timeout: Number(process.env.SCHEMA_TEST_TIMEOUT_MS) || 240000,
 });
 
 t('an existing database marked with the previous schema version gets the new columns and tables', async () => {

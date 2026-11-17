@@ -512,6 +512,14 @@ async function readSchemaReadyVersion() {
 }
 
 async function writeSchemaReadyVersion() {
+  // ensureFixbridgeAiSchema runs at the start of initDb, before managed_jobs and
+  // pending_service_requests exist on a new database; its ALTERs on those tables (ocr_extracted,
+  // clarification_round) then failed silently and the version stamp below stopped it from ever
+  // running again ("column ocr_extracted does not exist" on every assessment). Every statement is
+  // IF NOT EXISTS, so running it again here, after all tables exist, is safe.
+  await ensureFixbridgeAiSchema(pool).catch((e) => {
+    console.warn('[schema] fixbridge-ai schema (post-tables):', e.message);
+  });
   await pool.query(`
     CREATE TABLE IF NOT EXISTS app_schema_meta (
       id INT PRIMARY KEY,
@@ -725,18 +733,6 @@ export async function initDb() {
     )
   `);
 
-  await migratePrimaryAdminEmail();
-  await ensureDemoUsers();
-
-  // Migrate any remaining plaintext passwords for other users
-  const { rows: allUsers } = await pool.query(
-    `SELECT role, email, password FROM users WHERE password NOT LIKE '$2%' AND password NOT IN ('GOOGLE_OAUTH', 'APPLE_OAUTH', 'AUTH0_OAUTH')`
-  );
-  for (const u of allUsers) {
-    const hashed = await bcrypt.hash(u.password, 10);
-    await pool.query('UPDATE users SET password=$1 WHERE role=$2 AND LOWER(email)=LOWER($3)', [hashed, u.role, u.email]);
-  }
-
   // Remove old seeded demo jobs from databases created before live job posting.
   await pool.query('DELETE FROM job_chat_messages WHERE job_id IN (1, 2)');
   await pool.query('DELETE FROM job_lifecycle WHERE job_id IN (1, 2)');
@@ -772,6 +768,21 @@ export async function initDb() {
   await initHomeownerAdminSchema(pool);
   await initSubscriptionPlansSchema(pool);
   await initMarketingConsent(pool);
+
+  // Seed the admin/demo users only after every schema step has run: they write admin_access_level
+  // and admin_role_preset, which initManagedSchema adds. Seeding earlier failed on a new database
+  // ("column admin_access_level does not exist") and aborted the rest of the setup.
+  await migratePrimaryAdminEmail();
+  await ensureDemoUsers();
+
+  // Migrate any remaining plaintext passwords for other users
+  const { rows: allUsers } = await pool.query(
+    `SELECT role, email, password FROM users WHERE password NOT LIKE '$2%' AND password NOT IN ('GOOGLE_OAUTH', 'APPLE_OAUTH', 'AUTH0_OAUTH')`
+  );
+  for (const u of allUsers) {
+    const hashed = await bcrypt.hash(u.password, 10);
+    await pool.query('UPDATE users SET password=$1 WHERE role=$2 AND LOWER(email)=LOWER($3)', [hashed, u.role, u.email]);
+  }
 
   console.log('[FixBridge API] DB ready ✓');
   await writeSchemaReadyVersion();

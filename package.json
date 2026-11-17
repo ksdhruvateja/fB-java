@@ -78,7 +78,8 @@
     "studio": "langgraphjs dev --port 2024 --no-browser",
     "rag:answer-eval": "node --env-file=.env scripts/rag-answer-eval.mjs",
     "eval:manual": "node --env-file=.env scripts/eval-test-manual.mjs",
-    "eval:photos": "node --env-file=.env scripts/eval-photos.mjs"
+    "eval:photos": "node --env-file=.env scripts/eval-photos.mjs",
+    "eval:agents": "node --env-file=.env scripts/eval-agents.mjs"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

@@ -493,14 +493,29 @@ export function MorePhotosModal({
   );
 }
 
-/** Fixera's questions and things to confirm, de-duplicated, as one list. */
+const QUESTION_STOPWORDS = new Set("a an and are any at be by can did do does for from has have how if in inside into is it its of on or that the there this to was what when where whether which while who will with you your currently still remain remains".split(" "));
+function questionStems(q: string): Set<string> {
+  return new Set(q.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
+    .filter((w) => w.length > 2 && !QUESTION_STOPWORDS.has(w))
+    .map((w) => w.replace(/(ing|ed|es|s)$/, "").slice(0, 6)));
+}
+/** Same rule as the API: two questions about the same thing count once. */
+function isSameQuestion(a: string, b: string): boolean {
+  const x = questionStems(a);
+  const y = questionStems(b);
+  if (!x.size || !y.size) return false;
+  let shared = 0;
+  x.forEach((w) => { if (y.has(w)) shared += 1; });
+  return shared >= 3 || (shared >= 2 && shared === Math.min(x.size, y.size));
+}
+
+/** Fixera's questions and things to confirm as one list, without repeats. All are shown:
+ *  Fixera must get every answer it needs before showing a result. */
 export function fixeraQuestions(needsConfirmation: unknown, questionsNeeded: unknown): string[] {
-  const seen = new Set<string>();
-  return [...strings(questionsNeeded), ...strings(needsConfirmation)].filter((q) => {
-    const key = q.toLowerCase().replace(/\W+/g, " ").trim();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  // All questions are shown: Fixera must get every answer it needs before showing a result.
+  const kept: string[] = [];
+  for (const q of [...strings(questionsNeeded), ...strings(needsConfirmation)]) {
+    if (!q.trim() || kept.some((k) => k.toLowerCase() === q.toLowerCase() || isSameQuestion(k, q))) continue;
+    kept.push(q);
+  }
+  return kept;
 }

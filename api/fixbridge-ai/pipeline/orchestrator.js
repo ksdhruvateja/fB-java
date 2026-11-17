@@ -123,6 +123,7 @@ Rules:
 5. Rate risk_factors severity by the actual situation, not by the system type: "high"/"critical" only for live or exposed wiring, burning/melting/sparking, the electrical panel, water touching electrical parts, a gas leak or gas piping, refrigerant work, roof or above-single-story work, load-bearing structure, or springs under tension. Ordinary homeowner tasks (resetting a GFCI or breaker once, changing a bulb, a filter, a thermostat battery, a faucet cartridge, single-story gutter cleaning from a ladder) are "low" or "medium".
 5b. Judge DIY on the actual risk, not the category (except Pro-only services). Never include steps for opening electrical panels, live circuits, gas pipes, refrigerant/capacitors, roof walking, cutting framing, torch work, disturbing asbestos/lead, or garage door springs/cables.
 6. If you cannot identify the component, cause, or safe method with confidence >= 0.6, set recommended_fix.approach=needs_more_info, leave diy steps empty, set photo_assessment.evidence_sufficient=false, and ask specific photo_requests and questions_needed.
+   The homeowner sees questions_needed and needs_confirmation as ONE list: write every question once, as a direct question in questions_needed, and never restate one of them in needs_confirmation.
 7. When DIY is appropriate, provide 6-12 sequential, concrete steps covering shutoff, tools, expected_result, if_not, and when_to_stop.
 8. Return JSON only.
 `.trim();
@@ -691,17 +692,31 @@ const WITHHELD_UNTIL_ANSWERED = {
   diy_difficulty: 'blocked',
 };
 
-/** Every question the homeowner should answer, de-duplicated; never an empty list. */
+const QUESTION_STOPWORDS = new Set('a an and are any at be by can did do does for from has have how if in inside into is it its of on or that the there this to was what when where whether which while who will with you your currently still remain remains'.split(' '));
+/** Meaning words of a question, roughly stemmed ("standing" → "stand"), for near-duplicate checks. */
+function questionStems(q) {
+  return new Set(String(q).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+    .filter((w) => w.length > 2 && !QUESTION_STOPWORDS.has(w))
+    .map((w) => w.replace(/(ing|ed|es|s)$/, '').slice(0, 6)));
+}
+/** True when two questions ask about the same thing ("Is water standing in the tub?" vs "Whether standing water remains inside the drum"). */
+export function isSameQuestion(a, b) {
+  const x = questionStems(a);
+  const y = questionStems(b);
+  if (!x.size || !y.size) return false;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared += 1;
+  return shared >= 3 || (shared >= 2 && shared === Math.min(x.size, y.size));
+}
+
+/** Every question the homeowner should answer, without repeats; never an empty list. */
 export function clarificationQuestions(evaluated, evidence) {
-  const seen = new Set();
-  const all = [...(evaluated?.questions_needed || []), ...(evaluated?.needs_confirmation || [])]
-    .map((q) => String(q || '').trim())
-    .filter((q) => {
-      const key = q.toLowerCase().replace(/\W+/g, ' ').trim();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+  const all = [];
+  for (const raw of [...(evaluated?.questions_needed || []), ...(evaluated?.needs_confirmation || [])]) {
+    const q = String(raw || '').trim();
+    if (!q || all.some((kept) => kept.toLowerCase() === q.toLowerCase() || isSameQuestion(kept, q))) continue;
+    all.push(q);
+  }
   if (all.length) return all;
   // The model asked nothing but the evidence check still needs more: ask something answerable.
   const reasons = evidence?.reasons || [];
@@ -1300,18 +1315,31 @@ export const respond = chat;
 
 export async function extractPropertyDocumentFields(input = {}) {
   if (!isAiConfigured()) return { extraction: null, source: 'error', error: FIXA_UNAVAILABLE };
-  const text = String(input.text || input.content || '').trim();
-  const imageDataUrl = typeof input.imageDataUrl === 'string' && input.imageDataUrl.startsWith('data:image/')
-    ? input.imageDataUrl
-    : null;
+  // Callers (property documents, equipment-label photos) pass the file as `dataUrl`; older code
+  // used `imageDataUrl`. Without reading `dataUrl` every uploaded document and label photo was
+  // rejected as "content required" and nothing was ever extracted.
+  const fileUrl = [input.imageDataUrl, input.dataUrl].find((u) => typeof u === 'string' && u.startsWith('data:')) || '';
+  const fileMime = (fileUrl.match(/^data:([^;,]+)/)?.[1] || '').toLowerCase();
+  let fileText = '';
+  if (/^text\/|^application\/json$/.test(fileMime)) {
+    try { fileText = Buffer.from(fileUrl.split(',')[1] || '', fileUrl.includes(';base64,') ? 'base64' : 'utf8').toString('utf8'); } catch { fileText = ''; }
+  }
+  const imageDataUrl = fileMime.startsWith('image/') || fileMime === 'application/pdf' ? fileUrl : null;
+  const about = [
+    input.title ? `Title: ${String(input.title).slice(0, 200)}` : '',
+    input.category ? `Document type: ${String(input.category).slice(0, 80)}` : '',
+    input.fileName ? `File name: ${String(input.fileName).slice(0, 200)}` : '',
+    input.notes ? `Owner notes: ${String(input.notes).slice(0, 1000)}` : '',
+  ].filter(Boolean).join('\n');
+  const text = [String(input.text || input.content || '').trim(), fileText.trim()].filter(Boolean).join('\n\n');
   if (!text && !imageDataUrl) return { extraction: null, source: 'error', error: 'Document content is required.' };
 
   return traceSpan(
     'fixbridge.document_extract',
     async () => {
       const userContent = imageDataUrl
-        ? [{ type: 'text', text: `${PROPERTY_DOC_EXTRACT_PROMPT}\n\n${text || 'Extract facts from the attached property document.'}` }, { type: 'image_url', image_url: { url: imageDataUrl } }]
-        : `${PROPERTY_DOC_EXTRACT_PROMPT}\n\nDocument text:\n${text.slice(0, 12000)}`;
+        ? [{ type: 'text', text: `${PROPERTY_DOC_EXTRACT_PROMPT}\n\n${about ? `${about}\n\n` : ''}${text || 'Extract facts from the attached property document.'}` }, { type: 'image_url', image_url: { url: imageDataUrl } }]
+        : `${PROPERTY_DOC_EXTRACT_PROMPT}\n\n${about ? `${about}\n\n` : ''}Document text:\n${text.slice(0, 12000)}`;
 
       const res = await runWithProviderFailover({
         messages: [{ role: 'user', content: userContent }],

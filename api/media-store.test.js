@@ -1,4 +1,5 @@
 // Case photos stored in Neon (the default). Needs FIXERA_TEST_DATABASE_URL (real PostgreSQL).
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -73,7 +74,7 @@ t('older base64 photos migrate into Neon bytes once; re-running changes nothing'
   const job = (await pool.query(`INSERT INTO managed_jobs (homeowner_user_id, category, title, description, status, media_data_url, media_type) VALUES ($1,'plumbing','old','old','draft',$2,'image') RETURNING id`, [uid, cover])).rows[0].id;
   await pool.query(`INSERT INTO media_objects (owner_user_id, job_id, case_type, kind, storage_key, content_type, byte_size, data_url) VALUES ($1,$2,'managed_job','fixera_repair_case','k1','image/png',1,$3),($1,$2,'managed_job','fixera_repair_case','k2','image/png',1,$4)`, [uid, job, cover, other]);
   const pending = (await pool.query(`INSERT INTO pending_service_requests (homeowner_user_id, status, category, title, description, media_data_url, media_type) VALUES ($1,'pending','plumbing','p','p',$2,'image') RETURNING id`, [uid, png(8)])).rows[0].id;
-  const run = async () => JSON.parse((await promisify(execFile)('node', ['scripts/migrate-case-photos.mjs'], { env: process.env, cwd: new URL('..', import.meta.url).pathname })).stdout.trim().split('\n').pop());
+  const run = async () => JSON.parse((await promisify(execFile)('node', ['scripts/migrate-case-photos.mjs'], { env: process.env, cwd: fileURLToPath(new URL('..', import.meta.url)) })).stdout.trim().split('\n').pop());
   const out = await run();
   assert.equal(out.failed, 0);
   assert.equal(out.backend, 'neon');

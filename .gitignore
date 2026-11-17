@@ -22,6 +22,8 @@ tmp/
 # Local probe / scratch artifacts
 _*.txt
 _*.png
+*.docx
+scripts/_*.mjs
 scripts/_p0-*
 scripts/_stripe-*
 scripts/_email-preview/

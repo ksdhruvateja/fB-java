@@ -276,16 +276,24 @@ export const RISK_FACTORS = {
   chemical: {
     label: 'Household chemicals',
     detect: [[/\b(drain\s+cleaner|bleach|ammonia|muriatic|acid|lye|caustic)\b/i, 'low']],
-    // HIGH (drain cleaner already in the drain) is set from the homeowner's words / summary only,
-    // in evaluateDiySafety: plunging or opening the trap would splash caustic water (FX-01-D).
+    // 'critical' on purpose: a step that mixes chemicals is removed and the case stays guarded DIY.
+    professionalOnlyAt: 'critical',
+    allowed: ['Wear gloves and eye protection and ventilate the area.', 'Try a plunger or drain snake before chemicals.'],
+    prohibited: ['Mixing cleaners or chemicals (for example bleach with ammonia or acids)', 'Plunging after a chemical drain cleaner was used'],
+  },
+  // Set only from the homeowner's words / summary (see CHEMICAL_IN_DRAIN_RE in evaluateDiySafety):
+  // plunging, snaking or opening the trap would splash caustic water (test manual FX-01-D).
+  chemical_in_drain: {
+    label: 'Drain cleaner already in the drain',
+    detect: [],
     professionalOnlyAt: 'high',
     allowed: [
-      'Wear gloves and eye protection, ventilate the area, and keep children and pets away.',
-      'If drain cleaner is already in the drain, stop using the fixture and tell the plumber which product was used.',
+      'Stop using the fixture, keep children and pets away, and ventilate the room.',
+      'Tell the plumber which drain cleaner was used and when.',
     ],
     prohibited: [
-      'Mixing cleaners or chemicals (for example bleach with ammonia or acids)',
       'Plunging, snaking or opening the trap or pipes after a chemical drain cleaner was used',
+      'Adding more drain cleaner or a different chemical',
     ],
   },
   sanitation: {
@@ -599,7 +607,7 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
   // drain cleaners" must not turn every clog into a professional job.
   const chemicalInDrain = CHEMICAL_IN_DRAIN_RE.exec(situationText);
   if (chemicalInDrain) {
-    factors.chemical = { code: 'chemical', severity: 'high', evidence: chemicalInDrain[0].slice(0, 120), source: 'rules' };
+    factors.chemical_in_drain = { code: 'chemical_in_drain', severity: 'high', evidence: chemicalInDrain[0].slice(0, 120), source: 'rules' };
   }
   for (const f of normalizeAiRiskFactors(assessment.risk_factors)) {
     const prev = factors[f.code];

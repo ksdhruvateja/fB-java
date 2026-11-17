@@ -190,6 +190,16 @@ test('clarification asks ALL questions (no cap), merged and de-duplicated', () =
   assert.equal(buildClarificationResponse(evaluated, {}).questions_needed.length, 8);
 });
 
+test('the same question asked twice in different words is shown once; different questions stay', async () => {
+  const { isSameQuestion } = await import('./pipeline/orchestrator.js');
+  const qs = clarificationQuestions({
+    questions_needed: ['Is the breaker for the washer tripped?', 'How old is the water heater?'],
+    needs_confirmation: ['Whether the washer breaker is tripped.', 'Is water leaking from the heater?'],
+  }, {});
+  assert.deepEqual(qs, ['Is the breaker for the washer tripped?', 'How old is the water heater?', 'Is water leaking from the heater?']);
+  assert.equal(isSameQuestion('Does the motor hum?', 'Does the lid switch click?'), false);
+});
+
 test('clarification never returns an empty question list', () => {
   const qs = clarificationQuestions({ questions_needed: [], needs_confirmation: [] }, { reasons: ['photos_unusable', 'low_confidence'] });
   assert.ok(qs.length >= 3);

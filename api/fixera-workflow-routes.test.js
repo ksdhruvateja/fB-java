@@ -23,7 +23,9 @@ async function call(method, path, user, body) {
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
-// A yellow, confirmation-required assessment as FixBridge would store it.
+// A yellow, confirmation-required assessment as FixBridge would store it. The prohibited step is
+// one the guardrails remove while the case stays guarded DIY (chemical mixing). A step that needs
+// panel work instead makes the whole case professional-only — see the test below.
 const gfciAssessment = evaluateDiySafety({
   summary: 'Bathroom outlet has no power; the GFCI outlet has tripped',
   confidence: 0.85,
@@ -31,7 +33,7 @@ const gfciAssessment = evaluateDiySafety({
   diy_difficulty: 'easy',
   safe_diy_allowed: true,
   professional_required: false,
-  diy_steps: ['Press the reset button on the GFCI outlet.', 'Remove the panel cover and inspect the breaker.'],
+  diy_steps: ['Press the reset button on the GFCI outlet.', 'Clean the outlet cover by mixing bleach and ammonia.'],
   diy_guide_steps: [],
   follow_up_maintenance: [{ task: 'Test GFCI outlets', interval_days: 30, system: 'electrical', reason: 'A GFCI that no longer trips leaves the circuit unprotected.' }],
 });
@@ -70,6 +72,15 @@ t('the guardrail-limited assessment is stored without the prohibited step', () =
   assert.deepEqual(gfciAssessment.diy_steps, ['Press the reset button on the GFCI outlet.']);
 });
 
+test('a plan that needs panel work is professional-only (test manual FX-11), not guarded DIY', () => {
+  const panel = evaluateDiySafety({
+    summary: 'Bathroom outlet has no power; the GFCI outlet has tripped', confidence: 0.85, safe_diy_allowed: true,
+    diy_steps: ['Press the reset button on the GFCI outlet.', 'Remove the panel cover and inspect the breaker.'], diy_guide_steps: [],
+  });
+  assert.equal(panel.diy_risk_level, 'red');
+  assert.ok(!JSON.stringify(panel.diy_steps).includes('panel cover'));
+});
+
 t('DIY steps are withheld until the homeowner confirms the safety concern', async () => {
   const before = await call('GET', `/api/managed/jobs/${ids.job}`, ids.carol);
   assert.equal(before.status, 200);
@@ -104,7 +115,7 @@ t('confirming unlocks exactly the permitted steps, never the removed ones', asyn
   const a = ok.body.job.aiAssessment;
   assert.deepEqual(a.diy_steps, ['Press the reset button on the GFCI outlet.']);
   assert.equal(a.safety_confirmation.confirmed, true);
-  assert.ok(!JSON.stringify(a.diy_steps).includes('panel cover'));
+  assert.ok(!JSON.stringify(a.diy_steps).includes('bleach'));
 
   const step = await call('POST', `/api/managed/jobs/${ids.job}/fixera-diy`, ids.carol, { event: 'step_completed', stepIndex: 0 });
   assert.equal(step.status, 200);

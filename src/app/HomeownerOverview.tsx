@@ -318,7 +318,7 @@ export default function HomeownerOverview({
               {homeUpdates.summary.trackedSystems === 1 ? "" : "s"}.
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {homeUpdates.summary.needsAttention} may need attention Â· {homeUpdates.summary.upToDate} up to date Â·{" "}
+              {homeUpdates.summary.needsAttention} may need attention · {homeUpdates.summary.upToDate} up to date ·{" "}
               {homeUpdates.summary.needsInfo} need more information
             </p>
           </div>
@@ -412,7 +412,7 @@ export default function HomeownerOverview({
               merged.sqft != null ? `${merged.sqft.toLocaleString()} sq ft` : null,
             ]
               .filter(Boolean)
-              .join(" Â· ") || "Add details in Property Health"}
+              .join(" · ") || "Add details in Property Health"}
           </p>
         </button>
       </div>
