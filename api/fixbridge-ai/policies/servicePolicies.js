@@ -250,14 +250,14 @@ export const SERVICE_POLICIES = {
   cleaning: {
     name: 'Cleaning',
     group: 'property_care',
-    diyPolicy: 'pro_only',
+    diyPolicy: 'restricted_diy',
     recommendedTrade: 'handyman',
     subscription: { frequency: 'biweekly', label: 'Biweekly' },
   },
   landscaping: {
     name: 'Landscaping',
     group: 'property_care',
-    diyPolicy: 'pro_only',
+    diyPolicy: 'restricted_diy',
     recommendedTrade: 'handyman',
     subscription: { frequency: 'biweekly', label: 'Biweekly' },
   },

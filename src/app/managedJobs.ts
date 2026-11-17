@@ -822,7 +822,7 @@ export async function getPendingServiceRequestAssessmentStatus(
   }>(`/api/pending-service-requests/${pendingServiceRequestId}/assessment-status`);
 }
 
-export type FixeraDiyEvent = "step_completed" | "step_failed" | "step_different" | "fixed" | "still_broken" | "professional_requested";
+export type FixeraDiyEvent = "step_completed" | "step_failed" | "step_different" | "step_cannot_do" | "new_hazard" | "fixed" | "still_broken" | "professional_requested";
 
 /** Safety-concern popup: continue with guardrail-limited DIY guidance, or hire a professional. */
 export async function confirmSafetyConcern(jobId: number, decision: "continue" | "hire_professional") {
@@ -858,6 +858,9 @@ export async function recordFixeraDiyEvent(
     completedStepIndexes?: number[];
     code?: string;
     message?: string;
+    hazard?: { text: string; active: boolean; emergency: boolean; reasonCodes: string[] };
+    assessment?: Record<string, unknown>;
+    reassess?: boolean;
   }>(`/api/managed/jobs/${jobId}/fixera-diy`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -2586,4 +2589,52 @@ export async function fetchPendingProfessionalPricing(pendingServiceRequestId: n
     message?: string;
     code?: string;
   }>(`/api/pending-service-requests/${pendingServiceRequestId}/professional-pricing${qs}`);
+}
+
+export type ProfessionalContinuationResult = {
+  ok: boolean;
+  allowed?: boolean;
+  code?: string;
+  message?: string;
+  required?: { key: string; label: string; confirmed: boolean }[];
+  scope?: {
+    summary: string | null;
+    job_brief: unknown;
+    hazards: string[];
+    warnings: string[];
+    removed_homeowner_steps: string[];
+    hold_points: string[];
+  };
+};
+
+/** "Continue as a professional": verified, assigned, matching-trade professionals only (re-checked server-side). */
+export async function requestProfessionalContinuation(jobId: number, controls: Record<string, boolean> = {}) {
+  return api<ProfessionalContinuationResult>(`/api/managed/jobs/${jobId}/professional-continue`, {
+    method: "POST",
+    body: JSON.stringify({ controls }),
+  });
+}
+
+export type RecallWarrantyResult = {
+  ok: boolean;
+  message?: string;
+  recall?: {
+    status: "model_match" | "possible" | "none_found" | "not_checked" | "unavailable";
+    source: string;
+    checkedAt: string;
+    brand: string | null;
+    model: string | null;
+    message: string;
+    matches: { title: string; date: string | null; url: string | null; hazard: string | null; remedy: string | null; modelMatch: boolean }[];
+  };
+  warranty?: {
+    status: "likely_covered" | "expired" | "undetermined";
+    message: string;
+    items: { name: string; expiresAt: string | null; active: boolean | null }[];
+  };
+};
+
+/** Recall (CPSC) and warranty-on-file check for a case. */
+export async function fetchRecallWarranty(jobId: number) {
+  return api<RecallWarrantyResult>(`/api/managed/jobs/${jobId}/recall-warranty`, { timeoutMs: 20000 });
 }

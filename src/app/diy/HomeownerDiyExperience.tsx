@@ -67,7 +67,9 @@ type Props = {
   onOpenStep: () => void;
   onOpenIdeas: () => void;
   onCompleteStep: () => void;
-  onStepFeedback?: (kind: "worked" | "failed" | "different") => void;
+  onStepFeedback?: (kind: "worked" | "failed" | "different" | "cannot") => void;
+  /** Something dangerous appeared during the repair; the text is re-triaged immediately. */
+  onNewHazard?: (description: string) => void;
   onConfirmFixed: (details: DiyRepairOutcomeDetails) => void;
   onStillBroken: (details: DiyRepairOutcomeDetails) => void;
   onToggleBookmark: () => void;
@@ -445,6 +447,7 @@ export default function HomeownerDiyExperience(props: Props) {
     onOpenIdeas,
     onCompleteStep,
     onStepFeedback,
+    onNewHazard,
     onConfirmFixed,
     onStillBroken,
     onToggleBookmark,
@@ -461,6 +464,8 @@ export default function HomeownerDiyExperience(props: Props) {
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [browseOpen, setBrowseOpen] = useState(false);
+  const [hazardOpen, setHazardOpen] = useState(false);
+  const [hazardText, setHazardText] = useState("");
   const [outcomeDetails, setOutcomeDetails] = useState<DiyRepairOutcomeDetails>({
     actualAction: "",
     partsUsed: "",
@@ -869,7 +874,56 @@ export default function HomeownerDiyExperience(props: Props) {
             <button type="button" onClick={onNotComfortable} className="rounded-[16px] bg-white px-3 py-3 text-[13px] font-semibold text-[#2c2926]">
               I am not comfortable continuing
             </button>
+            <button type="button" onClick={() => onStepFeedback?.("cannot")} className="rounded-[16px] bg-white px-3 py-3 text-[13px] font-semibold text-[#2c2926]">
+              I can&apos;t do this step
+            </button>
+            <button
+              type="button"
+              onClick={() => setHazardOpen((v) => !v)}
+              aria-expanded={hazardOpen}
+              className="rounded-[16px] border border-red-300 bg-red-50 px-3 py-3 text-[13px] font-semibold text-red-800"
+            >
+              ⚠ New danger
+            </button>
           </div>
+          {hazardOpen ? (
+            <div role="group" aria-label="Report a new danger" className="rounded-[16px] border border-red-300 bg-red-50 p-4">
+              <p className="text-[14px] font-semibold text-red-900">Stop what you are doing. What do you see, smell or hear?</p>
+              <p className="mt-1 text-[12px] text-red-800">If there is fire, smoke, a gas smell or someone is hurt, leave and call 911 first.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {/* Each chip fills a full sentence the safety rules recognise (a bare "Sparks" may not be). */}
+                {[
+                  ["Sparks or smoke", "I see sparks and smoke coming out of it"],
+                  ["Burning smell", "There is a burning smell from the outlet or wiring"],
+                  ["Gas smell", "I smell gas"],
+                  ["Water near electricity", "Water is leaking onto the outlet or wiring"],
+                  ["Water is spreading", "Water is pouring out and spreading across the floor"],
+                  ["Something is cracking or falling", "The ceiling is sagging and something is collapsing"],
+                ].map(([label, text]) => (
+                  <button key={label} type="button" onClick={() => setHazardText(text)} className="rounded-full border border-red-300 bg-white px-3 py-1 text-[12px] font-medium text-red-900">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={hazardText}
+                onChange={(e) => setHazardText(e.target.value)}
+                maxLength={800}
+                rows={2}
+                aria-label="Describe the new danger"
+                placeholder="Describe it in a few words"
+                className="mt-3 w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-[14px] outline-none"
+              />
+              <button
+                type="button"
+                disabled={!hazardText.trim()}
+                onClick={() => { onNewHazard?.(hazardText.trim()); setHazardOpen(false); setHazardText(""); }}
+                className="mt-2 w-full rounded-[12px] bg-red-700 px-4 py-2.5 text-[14px] font-semibold text-white disabled:opacity-50"
+              >
+                Report danger and stop this repair
+              </button>
+            </div>
+          ) : null}
           <div className="sticky bottom-3 space-y-2 bg-[#F8F7F4]/90 pb-1 pt-2 backdrop-blur-sm">
             <button
               type="button"

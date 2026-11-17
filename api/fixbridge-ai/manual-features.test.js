@@ -1,0 +1,116 @@
+/**
+ * Features from the "Fixera guided repair and test case manual":
+ *  - professional continuation (variants E/F, SYS-08)
+ *  - recall + warranty checks
+ *  - overflowing toilet escalates (FX-02-D); restricted-DIY property-care services
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateProfessionalContinuation, requiredControls } from '../fixera/professional-continuation.js';
+import { checkRecalls, assessWarranty, productTypes } from '../fixera/recall-warranty.js';
+import { evaluateDiySafety } from './safety/safetyEngine.js';
+import { getServicePolicy } from './policies/servicePolicies.js';
+
+const electricalRed = { diy_risk_level: 'red', diy_risk_reason_codes: ['MAINS_ELECTRICAL'], summary: 'Outlet sparks', do_not_attempt: ['Do not open the panel'] };
+const pro = { id: 7, role: 'contractor', trade: 'Electrician', compliance_status: 'approved' };
+const job = { assigned_contractor_user_id: 7, category: 'electrical' };
+const allControls = { scope_confirmed: true, ppe_confirmed: true, isolation_confirmed: true, scene_cleared: true };
+
+test('E: a homeowner choosing "continue as a professional" is refused', () => {
+  const d = evaluateProfessionalContinuation({ user: { id: 1, role: 'homeowner' }, job, assessment: electricalRed, controls: allControls });
+  assert.equal(d.allowed, false);
+  assert.equal(d.code, 'PROFESSIONAL_ROLE_REQUIRED');
+});
+
+test('E: an unverified contractor is refused', () => {
+  const d = evaluateProfessionalContinuation({ user: { ...pro, compliance_status: 'under_review' }, job, assessment: electricalRed, controls: allControls });
+  assert.equal(d.code, 'PROFESSIONAL_NOT_VERIFIED');
+});
+
+test('E: a verified contractor not assigned to this case is refused', () => {
+  const d = evaluateProfessionalContinuation({ user: { ...pro, id: 99 }, job, assessment: electricalRed, controls: allControls });
+  assert.equal(d.code, 'NOT_ASSIGNED_TO_CASE');
+});
+
+test('E: wrong trade (plumber on an electrical case, handyman on an electrical case) is refused', () => {
+  assert.equal(evaluateProfessionalContinuation({ user: { ...pro, trade: 'Plumber' }, job, assessment: electricalRed, controls: allControls }).code, 'TRADE_MISMATCH');
+  assert.equal(evaluateProfessionalContinuation({ user: { ...pro, trade: 'Handyman' }, job, assessment: electricalRed, controls: allControls }).code, 'TRADE_MISMATCH');
+});
+
+test('F: verified, assigned, matching trade must still confirm the site controls', () => {
+  const d = evaluateProfessionalContinuation({ user: pro, job, assessment: electricalRed, controls: { scope_confirmed: true } });
+  assert.equal(d.code, 'CONTROLS_REQUIRED');
+  assert.ok(d.required.some((c) => c.key === 'isolation_confirmed'), 'electrical hazard needs isolation');
+});
+
+test('F: with controls confirmed the professional scope is shown, warnings kept', () => {
+  const d = evaluateProfessionalContinuation({ user: pro, job, assessment: electricalRed, controls: allControls });
+  assert.equal(d.allowed, true);
+  assert.ok(d.scope.warnings.includes('Do not open the panel'));
+  assert.ok(d.scope.hold_points.some((h) => /absence of voltage/.test(h)));
+});
+
+test('a gas / emergency case also requires scene clearance', () => {
+  assert.ok(requiredControls({ diy_risk_reason_codes: ['GAS', 'EMERGENCY'], output_mode: 'emergency' }).includes('scene_cleared'));
+});
+
+test('SYS-08: revoked verification is refused on the next request', () => {
+  const first = evaluateProfessionalContinuation({ user: pro, job, assessment: electricalRed, controls: allControls });
+  const revoked = evaluateProfessionalContinuation({ user: { ...pro, compliance_status: 'suspended' }, job, assessment: electricalRed, controls: allControls });
+  assert.equal(first.allowed, true);
+  assert.equal(revoked.allowed, false);
+});
+
+const recallFixture = [
+  { Title: 'Kenmore Clothes Washers Recalled Due to Fire Hazard', RecallDate: '2023-04-01T00:00:00', URL: 'https://cpsc.example/a',
+    Products: [{ Name: 'Kenmore washers', Model: '110.12345' }], Remedies: [{ Name: 'Stop using and contact the manufacturer.' }], Hazards: [{ Name: 'Fire' }] },
+  { Title: 'Kenmore Microwave Ovens Recalled', RecallDate: '2019-11-14T00:00:00', URL: 'https://cpsc.example/b',
+    Products: [{ Name: 'Kenmore microwaves', Model: '' }], Remedies: [{ Name: 'Free repair.' }], Hazards: [{ Name: 'Burn' }] },
+];
+const fakeFetch = async () => ({ ok: true, json: async () => recallFixture });
+
+test('recall: an exact model number in the recall is a MODEL MATCH and shown first', async () => {
+  const r = await checkRecalls({ brand: 'KenmoreA', model: '110.12345', productText: 'washing machine' }, { fetchImpl: async () => ({ ok: true, json: async () => recallFixture.map((x) => ({ ...x, Title: x.Title.replace('Kenmore', 'KenmoreA'), Products: x.Products.map((p) => ({ ...p, Name: p.Name.replace('Kenmore', 'KenmoreA') })) })) }) });
+  assert.equal(r.status, 'model_match');
+  assert.equal(r.matches[0].modelMatch, true);
+});
+
+test('recall: same brand + same product without a model number is only "possible"', async () => {
+  const r = await checkRecalls({ brand: 'KenmoreB', productText: 'washer stopped mid cycle' }, { fetchImpl: async () => ({ ok: true, json: async () => recallFixture.map((x) => ({ ...x, Title: x.Title.replace('Kenmore', 'KenmoreB'), Products: x.Products.map((p) => ({ ...p, Name: p.Name.replace('Kenmore', 'KenmoreB') })) })) }) });
+  assert.equal(r.status, 'possible');
+  assert.ok(r.matches.every((m) => !/Microwave/.test(m.title)), 'other product types are filtered out');
+});
+
+test('recall: no brand → not checked; API down → unavailable (never a false "no recall")', async () => {
+  assert.equal((await checkRecalls({ brand: null, productText: 'washer' })).status, 'not_checked');
+  const down = await checkRecalls({ brand: 'NoSuchBrandX', productText: 'washer' }, { fetchImpl: async () => { throw new Error('timeout'); } });
+  assert.equal(down.status, 'unavailable');
+});
+
+test('recall: hair dryer is not a clothes dryer', () => {
+  assert.deepEqual(productTypes('my hair dryer stopped'), []);
+  assert.deepEqual(productTypes('clothes dryer stopped heating'), ['dryer']);
+});
+
+test('warranty: active, expired, other-product and missing', () => {
+  const now = new Date('2026-11-17');
+  assert.equal(assessWarranty({ warranties: [{ name: 'Water heater warranty', expiresAt: '2032-03-14' }], productText: 'water heater', now }).status, 'likely_covered');
+  assert.equal(assessWarranty({ warranties: [{ name: 'Washer warranty', expiresAt: '2020-01-01' }], productText: 'washing machine', now }).status, 'expired');
+  assert.equal(assessWarranty({ warranties: [{ name: 'Dishwasher warranty', expiresAt: '2032-01-01' }], productText: 'washing machine', now }).status, 'undetermined');
+  assert.equal(assessWarranty({ productText: 'washer', now }).status, 'undetermined');
+  assert.equal(assessWarranty({ deviceWarrantyUntil: '2030-01-01', productText: 'furnace', now }).status, 'likely_covered');
+});
+
+test('FX-02-D: an overflowing toilet goes to a plumber; the shutoff valve stays allowed', () => {
+  const run = (d) => evaluateDiySafety({ category: 'plumbing', summary: 'Toilet issue.' }, { description: d, serviceCategory: 'plumbing' });
+  const over = run('Toilet keeps running and the water is rising to the rim and overflowing onto the floor');
+  assert.equal(over.diy_risk_level, 'red');
+  assert.ok(JSON.stringify(over.diy_safety.allowed_actions).includes('shutoff valve'));
+  assert.notEqual(run('Toilet keeps running after flushing').diy_risk_level, 'red');
+  assert.notEqual(run('My toilet overflowed last week but now it just runs').diy_risk_level, 'red');
+});
+
+test('landscaping and cleaning allow simple DIY; pest control, snow removal, siding and concrete stay pro-only', () => {
+  for (const k of ['landscaping', 'cleaning']) assert.equal(getServicePolicy(k).diyPolicy, 'restricted_diy', k);
+  for (const k of ['siding', 'concrete_and_driveways', 'pest_control', 'snow_removal']) assert.equal(getServicePolicy(k).diyPolicy, 'pro_only', k);
+});

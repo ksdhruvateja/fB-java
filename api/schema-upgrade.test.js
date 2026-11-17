@@ -52,6 +52,8 @@ t('an existing database marked with the previous schema version gets the new col
     assert.ok((await pool.query(`SELECT version FROM app_schema_meta WHERE id=1`)).rows[0].version > 20261001);
   } finally {
     await pool.end();
+    // A pooled connection can outlive pool.end() for a moment; close it so the drop succeeds.
+    await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()`, [SCRATCH_NAME]).catch(() => {});
     await admin.query(`DROP DATABASE IF EXISTS ${SCRATCH_NAME}`);
     await admin.end();
   }

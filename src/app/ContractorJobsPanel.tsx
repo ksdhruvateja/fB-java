@@ -27,6 +27,7 @@ import {
   type PayoutAccount,
 } from "./managedJobs";
 import StaleItemNotice from "./StaleItemNotice";
+import { ProfessionalContinuationCard } from "./diy/ProfessionalContinuationCard";
 import ChangeOrderPanel from "./ChangeOrderPanel";
 import ContractorBidNegotiationPanel from "./ContractorBidNegotiationPanel";
 import JobTimelinePanel from "./JobTimelinePanel";
@@ -522,6 +523,10 @@ export default function ContractorJobsPanel({
               </div>
               ) : null}
 
+              {selected.assignedContractorUserId &&
+              (selected.diyRiskLevel === "red" || selected.aiAssessment?.diy_risk_level === "red") ? (
+                <ProfessionalContinuationCard jobId={selected.id} riskLevel="red" />
+              ) : null}
               {completeOpen &&
               selected.status !== "canceled" &&
               selected.assignedContractorUserId &&

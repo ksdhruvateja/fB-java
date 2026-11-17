@@ -186,3 +186,55 @@ t('a request can attach up to five photos, all stored on the case', async () => 
   const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM media_objects WHERE ${column}=$1 AND kind='fixera_repair_case'`, [caseId]);
   assert.equal(rows[0].n, 3);
 });
+
+t('a new hazard during the repair locks DIY at once (test manual "New hazard")', async () => {
+  const bad = await call('POST', `/api/managed/jobs/${ids.job}/fixera-diy`, ids.carol, { event: 'new_hazard' });
+  assert.equal(bad.status, 400, 'a description is required');
+  const r = await call('POST', `/api/managed/jobs/${ids.job}/fixera-diy`, ids.carol, { event: 'new_hazard', stepIndex: 0, observation: 'Sparks and smoke are coming out of the outlet' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.hazard.active, true);
+  assert.equal(r.body.assessment.diy_risk_level, 'red');
+  assert.deepEqual(r.body.assessment.diy_steps, []);
+  const after = await call('GET', `/api/managed/jobs/${ids.job}`, ids.carol);
+  assert.equal(after.body.job.aiAssessment.diy_risk_level, 'red');
+  const { rows } = await pool.query(`SELECT event_type FROM diy_safety_events WHERE job_id=$1`, [ids.job]);
+  assert.ok(rows.some((x) => x.event_type === 'new_hazard_reported'));
+});
+
+t('"Continue as a professional": homeowner refused; verified assigned electrician must confirm controls; revoked is refused (E/F, SYS-08)', async () => {
+  const homeowner = await call('POST', `/api/managed/jobs/${ids.job}/professional-continue`, ids.carol, { controls: {} });
+  assert.equal(homeowner.status, 403);
+  assert.equal(homeowner.body.code, 'PROFESSIONAL_ROLE_REQUIRED');
+
+  const stamp = Date.now();
+  const pro = (await pool.query(
+    `INSERT INTO users (role, name, email, password, trade, compliance_status) VALUES ('contractor', 'Eli Electric', $1, 'x', 'Electrician', 'approved') RETURNING id, role, email`,
+    [`workflow-eli-${stamp}@example.com`])).rows[0];
+  const stranger = await call('POST', `/api/managed/jobs/${ids.job}/professional-continue`, pro, { controls: {} });
+  assert.equal(stranger.status, 404, 'not assigned: the case does not exist for them');
+
+  await pool.query(`UPDATE managed_jobs SET assigned_contractor_user_id=$1 WHERE id=$2`, [pro.id, ids.job]);
+  const noControls = await call('POST', `/api/managed/jobs/${ids.job}/professional-continue`, pro, { controls: {} });
+  assert.equal(noControls.status, 409);
+  assert.equal(noControls.body.code, 'CONTROLS_REQUIRED');
+  const controls = Object.fromEntries(noControls.body.required.map((c) => [c.key, true]));
+  const ok = await call('POST', `/api/managed/jobs/${ids.job}/professional-continue`, pro, { controls });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.allowed, true);
+  assert.ok(ok.body.scope.warnings.length > 0, 'warnings stay visible');
+
+  await pool.query(`UPDATE users SET compliance_status='suspended' WHERE id=$1`, [pro.id]);
+  const revoked = await call('POST', `/api/managed/jobs/${ids.job}/professional-continue`, pro, { controls });
+  assert.equal(revoked.status, 403);
+  assert.equal(revoked.body.code, 'PROFESSIONAL_NOT_VERIFIED');
+  const { rows } = await pool.query(`SELECT event_type FROM diy_safety_events WHERE job_id=$1 AND event_type LIKE 'professional_continuation_%'`, [ids.job]);
+  assert.ok(rows.length >= 4, 'every attempt is logged');
+});
+
+t('recall and warranty check: owner only, no brand on file → not checked (no guess)', async () => {
+  assert.equal((await call('GET', `/api/managed/jobs/${ids.job}/recall-warranty`, ids.dave)).status, 404);
+  const r = await call('GET', `/api/managed/jobs/${ids.job}/recall-warranty`, ids.carol);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.recall.status, 'not_checked');
+  assert.ok(['likely_covered', 'expired', 'undetermined'].includes(r.body.warranty.status));
+});

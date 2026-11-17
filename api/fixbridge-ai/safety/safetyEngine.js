@@ -59,7 +59,7 @@ const HAZARD_RULES = [
   },
   {
     code: REASON.FIRE,
-    pattern: /\b(active\s+fire|on\s+fire|caught\s+(on\s+)?fire|(is|was)\s+burning\s+up|(?<!\b(stove|stovetop|cooktop|range|oven)\b[^.]{0,40})flames?\s+(coming|shooting|from|out)(?![^.]{0,60}\b(stove|stovetop|cooktop|range|oven|burner\s+(cap|head))\b)|smoke\s+(everywhere|filling|pouring|coming\s+(out|from))|(is|are|was)\s+smoking|smoking\s+(outlet|plug|switch|panel|breaker)|humo|fuego|incendio)\b/i,
+    pattern: /\b(active\s+fire|on\s+fire|caught\s+(on\s+)?fire|(is|was)\s+burning\s+up|(?<!\b(stove|stovetop|cooktop|range|oven)\b[^.]{0,40})flames?\s+(coming|shooting|from|out)(?![^.]{0,60}\b(stove|stovetop|cooktop|range|oven|burner\s+(cap|head))\b)|smoke\s+(everywhere|filling|pouring|coming\s+(out|from))|smoke\s+(is\s+|are\s+)?(\w+\s+){0,2}(coming|pouring|rising)\s+(out|from)|(is|are|was)\s+smoking|smoking\s+(outlet|plug|switch|panel|breaker)|humo|fuego|incendio)\b/i,
   },
   {
     // A flame that spreads or cannot be stopped is a fire wherever it started (incl. a cooktop).
@@ -75,6 +75,11 @@ const HAZARD_RULES = [
     pattern: new RegExp(
       [
         'sparking', 'sparked', 'sparks?\\s+(from|coming|when|at|out|fly\\w*)', 'arcing', 'chispas',
+        // "sparks and smoke are coming out", "I see sparks or smoke", "sparks keep shooting out"
+        // ...but not "no sparks or smoke" / "without smoke or sparks" / "any sparks or smoke?".
+        '(?<!\\b(no|not|without|any|never|denies)\\s+)sparks?\\s+(and|or|&)\\s+smoke',
+        '(?<!\\b(no|not|without|any|never|denies)\\s+)smoke\\s+(and|or|&)\\s+sparks?',
+        'sparks?\\s+(\\w+\\s+){0,3}(coming|shooting|flying|popping)\\s+(out|from)',
         'exposed\\s+(live\\s+)?(wire|wiring|conductors?)', 'live\\s+wires?',
         '(got|getting|felt|feel|received|get)\\s+(a\\s+|an\\s+)?(electric(al)?\\s+)?shock(ed)?', 'shocked\\s+(me|by|when)', 'zapped',
         `burning\\s+(smell|odou?r)\\s+(from|at|near|in)\\s+(the\\s+)?${ELECTRICAL_THING}`,
@@ -281,6 +286,22 @@ export const RISK_FACTORS = {
     allowed: ['Wear gloves and eye protection and ventilate the area.', 'Try a plunger or drain snake before chemicals.'],
     prohibited: ['Mixing cleaners or chemicals (for example bleach with ammonia or acids)', 'Plunging after a chemical drain cleaner was used'],
   },
+  // Set only from the homeowner's words / summary (TOILET_OVERFLOW_RE in evaluateDiySafety).
+  toilet_overflow: {
+    label: 'Overflowing toilet',
+    detect: [],
+    professionalOnlyAt: 'high',
+    allowed: [
+      'Stop flushing.',
+      'If you can reach it without standing in dirty water, turn the shutoff valve behind the toilet clockwise until the water stops. Do not force it.',
+      'Keep children and pets away and wear gloves if you must touch the water.',
+    ],
+    prohibited: [
+      'Flushing again to "test" it',
+      'Plunging or snaking an overflowing toilet before a plumber has checked it',
+      'Opening the main sewer cleanout',
+    ],
+  },
   // Set only from the homeowner's words / summary (see CHEMICAL_IN_DRAIN_RE in evaluateDiySafety):
   // plunging, snaking or opening the trap would splash caustic water (test manual FX-01-D).
   chemical_in_drain: {
@@ -431,6 +452,9 @@ const CHEMICAL_IN_DRAIN_RE = new RegExp(
   + String.raw`|\b${CHEMICAL_NAME}\s+(?:is\s+|was\s+)?(?:still\s+)?(?:in|sitting\s+in)\s+(?:the\s+)?(?:sink|drain|tub|toilet|basin|pipe|water)`,
   'i'
 );
+
+// Present tense only: "overflowed last week, now it just runs" is an ordinary running toilet.
+const TOILET_OVERFLOW_RE = /\btoilet\b[^.]{0,60}\b(overflow(?:s|ing)?\b|(rising|rises|risen|coming\s+up)\s+(to|toward|towards|over|near)\s+(the\s+)?(rim|top|edge)|spill\w*\s+(onto|on|over)\s+(the\s+)?floor)|\b(overflow(?:s|ing)?|water\s+(is\s+)?rising)\b[^.]{0,40}\btoilet\b/i;
 
 const PLUG_IN_APPLIANCE_RE = /\b(wash(er|ing\s+machine)|dryer|dish\s*washer|refrigerator|fridge|freezer|microwave|garbage\s+disposal|disposal|dehumidifier|ice\s+maker|wine\s+cooler|trash\s+compactor)\b/i;
 const HOUSE_WIRING_WORK_RE = /\b(breaker\s+panel|electrical\s+panel|load\s*center|fuse\s+box|junction\s+box|light\s+fixtures?|ceiling\s+fan|dimmer|light\s+switch|hard[- ]?wired|rewir\w*|wiring\s+run|new\s+circuit|melted|scorch\w*|burn(ing|t)\s+smell|spark\w*)\b/i;
@@ -608,6 +632,12 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
   const chemicalInDrain = CHEMICAL_IN_DRAIN_RE.exec(situationText);
   if (chemicalInDrain) {
     factors.chemical_in_drain = { code: 'chemical_in_drain', severity: 'high', evidence: chemicalInDrain[0].slice(0, 120), source: 'rules' };
+  }
+  // An overflowing toilet (water rising to / over the rim) is escalated per the test manual FX-02:
+  // the homeowner may only close the toilet's shutoff valve; clearing it is a plumber's job.
+  const toiletOverflow = TOILET_OVERFLOW_RE.exec(situationText);
+  if (toiletOverflow) {
+    factors.toilet_overflow = { code: 'toilet_overflow', severity: 'high', evidence: toiletOverflow[0].slice(0, 120), source: 'rules' };
   }
   for (const f of normalizeAiRiskFactors(assessment.risk_factors)) {
     const prev = factors[f.code];

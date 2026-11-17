@@ -101,7 +101,9 @@ test('Canonical 27-service policy table, aliases, and runtime kill switches', ()
 
   const baseKeys = Object.keys(SERVICE_POLICIES);
   const proCountDefault = baseKeys.filter((k) => SERVICE_POLICIES[k].diyPolicy === 'pro_only').length;
-  assert.equal(proCountDefault, 6);
+  // siding, concrete, snow removal, pest control. Landscaping and cleaning allow simple owner
+  // checks (test manual FX-24 small mold patch, FX-26 sprinkler) and became restricted DIY.
+  assert.equal(proCountDefault, 4);
 
   const prevRoofGarage = process.env.FIXERA_ROOFING_GARAGE_PRO_ONLY;
   const prevKillAll = process.env.FIXERA_KILL_SWITCH_ALL_PRO;
@@ -150,9 +152,9 @@ test('Phase 2.3 preScreenHazard flags gas leaks immediately and ignores negated 
   assert.equal(negated.emergency, false);
 
   const proService = preScreenHazard({
-    category: 'Landscaping & Yard',
-    title: 'Trim backyard hedges',
-    description: 'Need seasonal hedge shaping.',
+    category: 'Pest Control',
+    title: 'Ants in the pantry',
+    description: 'Need a seasonal pest treatment.',
   });
   assert.equal(proService.flagged, true);
   assert.equal(proService.level, 'red');

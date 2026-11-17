@@ -132,6 +132,7 @@ import DiySafetyStartModal from "./DiySafetyStartModal";
 import SafetyConcernModal from "./diy/SafetyConcernModal";
 import { DiyPartsCostCard, DiySafetyRationaleCard, FollowUpMaintenanceCard } from "./diy/AssessmentInsightCards";
 import { ConfirmQuestionsCard, MorePhotosModal, RecommendedFixPanel, fixeraQuestions, type PlanAssessment } from "./diy/AssessmentPlan";
+import { RecallWarrantyCard } from "./diy/RecallWarrantyCard";
 import DiyGuidedSafetyBar from "./DiyGuidedSafetyBar";
 import { AssessmentHazardBanner, InstantHazardBanner, ProBriefCard } from "./diy/FixeraSafetyAlerts";
 import type { PreScreenResult } from "./managedJobs";
@@ -4707,6 +4708,9 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                             </div>
                             {/* RED safety alert + Mode B brief: visible on every tab and plan (never paywalled). */}
                             <AssessmentHazardBanner assessment={activeJob.aiAssessment} />
+                            {activeJob.aiAssessment && activeJob.aiAssessment.assessment_stage !== "needs_more_info" ? (
+                              <RecallWarrantyCard jobId={activeJob.id} />
+                            ) : null}
                             {activeJob.aiAssessment?.output_mode === "pro_brief" || activeJob.aiAssessment?.output_mode === "emergency" ? (
                               <ProBriefCard assessment={activeJob.aiAssessment} />
                             ) : null}
@@ -5110,6 +5114,18 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                         return;
                                       }
                                       const stepTitle = activeJob.aiAssessment?.diy_guide_steps?.[diyStepIndex]?.title || `step ${diyStepIndex + 1}`;
+                                      if (kind === "cannot") {
+                                        // Stop this action (no tool, cannot reach it, not safe for them) and offer the professional route.
+                                        const saved = await recordFixeraDiyEvent(activeJob.id, {
+                                          event: "step_cannot_do",
+                                          stepIndex: diyStepIndex,
+                                          completedStepIndexes: Object.entries(diyCompletedSteps).filter(([, done]) => done).map(([index]) => Number(index)),
+                                          note: `Homeowner cannot do "${stepTitle}".`,
+                                        });
+                                        if (!saved.ok) setError(saved.message || "Could not save this repair observation.");
+                                        openProfessionalFromDiy();
+                                        return;
+                                      }
                                       const feedbackSaved = await recordFixeraDiyEvent(activeJob.id, {
                                         event: kind === "failed" ? "step_failed" : "step_different",
                                         stepIndex: diyStepIndex,
@@ -5126,6 +5142,30 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                         return;
                                       }
                                       void reassessWithFixera(`I see something different on ${stepTitle}.`);
+                                    }}
+                                    onNewHazard={async (description) => {
+                                      // Re-triage at once: an active hazard locks DIY on the server and shows the safety screen.
+                                      setDiyUserStopActive(true);
+                                      setDiyIsGuided(false);
+                                      const res = await recordFixeraDiyEvent(activeJob.id, { event: "new_hazard", stepIndex: diyStepIndex, observation: description });
+                                      if (!res.ok) {
+                                        setError(res.message || "Could not report the danger. Stop the repair and call a professional; if anyone is in danger, call 911.");
+                                        return;
+                                      }
+                                      if (res.assessment) {
+                                        setActiveJob((prev) => prev ? {
+                                          ...prev,
+                                          diyRiskLevel: (res.hazard?.active ? "red" : prev.diyRiskLevel),
+                                          aiAssessment: { ...prev.aiAssessment, ...(res.assessment as typeof prev.aiAssessment) },
+                                        } : prev);
+                                      }
+                                      if (res.reassess) {
+                                        // Not an active hazard by the rules: let Fixera re-assess the whole case with it.
+                                        void reassessWithFixera(`NEW HAZARD reported during the repair: ${description}`);
+                                      } else {
+                                        setDiyView("home");
+                                        setTab("report");
+                                      }
                                     }}
                                     onToggleBookmark={() => setDiyBookmarked((v) => !v)}
                                     onHire={openProfessionalFromDiy}

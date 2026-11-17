@@ -4556,6 +4556,86 @@ export function registerManagedRoutes(app, { pool, requireAuth, requireAdmin, re
     }
   });
 
+  // Recall + warranty check for a case (owner only). Runs on demand so it never slows the assessment.
+  app.get('/api/managed/jobs/:id/recall-warranty', requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      if (!Number.isInteger(jobId) || jobId <= 0) {
+        return res.status(400).json({ ok: false, code: 'INVALID_JOB_ID', message: 'A valid repair case is required.' });
+      }
+      const { rows } = await pool.query(
+        `SELECT j.id, j.category, j.title, j.description, j.equipment_key, j.ocr_extracted, j.ai_assessment, j.property_id,
+                p.health_profile
+           FROM managed_jobs j LEFT JOIN properties p ON p.id = j.property_id AND p.owner_user_id = j.homeowner_user_id
+          WHERE j.id=$1 AND j.homeowner_user_id=$2`,
+        [jobId, req.authUser.id]
+      );
+      const job = rows[0];
+      if (!job) return res.status(404).json({ ok: false, code: 'JOB_NOT_FOUND', message: 'Repair case not found.' });
+      const ocr = parseJsonSafe(job.ocr_extracted, {}) || {};
+      const assessment = parseJsonSafe(job.ai_assessment, {}) || {};
+      const productText = [job.title, job.description, assessment.summary, ...(assessment.visual_findings || [])].filter(Boolean).join('. ');
+      let device = null;
+      if (job.property_id && job.equipment_key) {
+        device = (await pool.query(
+          `SELECT brand, model_number, warranty_until FROM property_devices WHERE property_id=$1 AND equipment_key=$2`,
+          [job.property_id, job.equipment_key]
+        ).catch(() => ({ rows: [] }))).rows[0] || null;
+      }
+      const health = parseJsonSafe(job.health_profile, {}) || {};
+      const { checkRecalls, assessWarranty } = await import('./fixera/recall-warranty.js');
+      const [recall, warranty] = await Promise.all([
+        checkRecalls({ brand: ocr.brand || device?.brand || null, model: ocr.modelNumber || device?.model_number || null, productText }),
+        Promise.resolve(assessWarranty({ warranties: health.passport?.warranties || [], deviceWarrantyUntil: device?.warranty_until || null, productText })),
+      ]);
+      return res.json({ ok: true, recall, warranty });
+    } catch (e) {
+      console.error('[recall-warranty]', e?.message || e);
+      return res.status(500).json({ ok: false, message: 'Recall and warranty check could not run.' });
+    }
+  });
+
+  // "Continue as a professional" (test manual E/F, SYS-08): re-checked from the database on every
+  // call, so a revoked verification or assignment is refused on the next request. Every attempt —
+  // allowed or denied — is logged. Nothing here unlocks homeowner DIY.
+  app.post('/api/managed/jobs/:id/professional-continue', requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      if (!Number.isInteger(jobId) || jobId <= 0) {
+        return res.status(400).json({ ok: false, code: 'INVALID_JOB_ID', message: 'A valid repair case is required.' });
+      }
+      const [{ rows: users }, { rows: jobs }] = await Promise.all([
+        pool.query(`SELECT id, role, trade, compliance_status FROM users WHERE id=$1 AND COALESCE(is_blocked,false)=false`, [req.authUser.id]),
+        pool.query(`SELECT id, homeowner_user_id, assigned_contractor_user_id, category, ai_assessment FROM managed_jobs WHERE id=$1`, [jobId]),
+      ]);
+      const job = jobs[0];
+      // A case the caller is neither the homeowner of nor assigned to does not exist for them.
+      if (!job || (Number(job.homeowner_user_id) !== Number(req.authUser.id) && Number(job.assigned_contractor_user_id) !== Number(req.authUser.id))) {
+        return res.status(404).json({ ok: false, code: 'JOB_NOT_FOUND', message: 'Repair case not found.' });
+      }
+      const assessment = parseJsonSafe(job.ai_assessment, {}) || {};
+      const controls = req.body?.controls && typeof req.body.controls === 'object' ? req.body.controls : {};
+      const { evaluateProfessionalContinuation } = await import('./fixera/professional-continuation.js');
+      const decision = evaluateProfessionalContinuation({ user: users[0], job, assessment, controls });
+      await recordDiySafetyEvent(pool, {
+        userId: req.authUser.id,
+        jobId,
+        eventType: decision.allowed ? 'professional_continuation_allowed' : 'professional_continuation_denied',
+        riskLevel: assessment.diy_risk_level || null,
+        riskReasonCodes: decision.allowed ? decision.controls : [decision.code],
+        req,
+      }).catch(() => {});
+      if (!decision.allowed) {
+        const status = decision.code === 'CONTROLS_REQUIRED' ? 409 : 403;
+        return res.status(status).json({ ok: false, ...decision, canRequestProfessional: true });
+      }
+      return res.json({ ok: true, ...decision });
+    } catch (e) {
+      console.error('[professional-continue]', e?.message || e);
+      return res.status(500).json({ ok: false, message: 'Professional access could not be checked.' });
+    }
+  });
+
   app.post('/api/managed/jobs/:id/fixera-diy', requireAuth, async (req, res) => {
     try {
       const jobId = Number(req.params.id);
@@ -4571,11 +4651,66 @@ export function registerManagedRoutes(app, { pool, requireAuth, requireAdmin, re
       if (!job) return res.status(404).json({ ok: false, code: 'JOB_NOT_FOUND', message: 'Repair case not found.' });
 
       const event = String(req.body?.event || '').trim().toLowerCase();
-      const allowedEvents = new Set(['step_completed', 'step_failed', 'step_different', 'fixed', 'still_broken', 'professional_requested']);
+      // step_cannot_do: the homeowner cannot do this step (no tool, cannot reach it, not safe for them)
+      // → that action stops and the professional route is offered. new_hazard: something dangerous
+      // appeared during the repair → re-triaged immediately; an active hazard locks all DIY steps.
+      const allowedEvents = new Set(['step_completed', 'step_failed', 'step_different', 'step_cannot_do', 'new_hazard', 'fixed', 'still_broken', 'professional_requested']);
       if (!allowedEvents.has(event)) {
         return res.status(400).json({ ok: false, code: 'INVALID_DIY_EVENT', message: 'Unsupported repair outcome event.' });
       }
-      if (event !== 'professional_requested' && !(await requireFixeraAiAccess(pool, req, res, { ownerUserId: job.homeowner_user_id }))) return;
+      // A hazard report or "I can't do this" must always be accepted — never gated behind a plan.
+      const alwaysAllowed = event === 'professional_requested' || event === 'new_hazard' || event === 'step_cannot_do';
+      if (!alwaysAllowed && !(await requireFixeraAiAccess(pool, req, res, { ownerUserId: job.homeowner_user_id }))) return;
+
+      if (event === 'new_hazard') {
+        const hazardText = typeof req.body?.observation === 'string' ? req.body.observation.trim().slice(0, 800) : '';
+        if (!hazardText) {
+          return res.status(400).json({ ok: false, code: 'HAZARD_DESCRIPTION_REQUIRED', message: 'Describe what you see, smell or hear.' });
+        }
+        const triage = preScreenHazard({ category: job.category, description: hazardText });
+        const active = triage.level === 'red' && triage.reasonCodes.some((c) => c !== 'SERVICE_PRO_ONLY');
+        const prior = parseJsonSafe(job.ai_assessment, {}) || {};
+        const reportedAt = new Date().toISOString();
+        const hazardReport = { text: hazardText, reportedAt, active, emergency: Boolean(active && triage.emergency), reasonCodes: triage.reasonCodes };
+        const nextAssessment = active
+          ? {
+            ...prior,
+            diy_risk_level: 'red',
+            safe_diy_allowed: false,
+            professional_required: true,
+            diy_steps: [],
+            diy_guide_steps: [],
+            output_mode: triage.emergency ? 'emergency' : 'pro_brief',
+            immediate_safety_steps: triage.immediateSafetySteps,
+            do_not_attempt: triage.doNotAttempt,
+            emergency_banner: triage.banner || prior.emergency_banner || null,
+            hazard_reported: hazardReport,
+          }
+          // Not an active hazard by the rules, but the homeowner pressed "New danger": the DIY steps
+          // still stop now, and the caller re-assesses the whole case with the report.
+          : { ...prior, safe_diy_allowed: false, diy_steps: [], diy_guide_steps: [], hazard_reported: hazardReport };
+        const prevReport = parseJsonSafe(job.completion_report, {}) || {};
+        const prevDiy = prevReport.fixeraDiy && typeof prevReport.fixeraDiy === 'object' ? prevReport.fixeraDiy : {};
+        const nextDiy = {
+          ...prevDiy,
+          status: active ? 'STOPPED_NEW_HAZARD' : 'PAUSED_NEW_HAZARD',
+          attemptedSteps: [...(Array.isArray(prevDiy.attemptedSteps) ? prevDiy.attemptedSteps : []),
+            { stepIndex: Number.isInteger(Number(req.body?.stepIndex)) ? Number(req.body.stepIndex) : null, event, note: hazardText.slice(0, 500), createdAt: reportedAt }].slice(-40),
+          updatedAt: reportedAt,
+        };
+        await pool.query(
+          `UPDATE managed_jobs SET ai_assessment=$1::jsonb, completion_report=$2::jsonb,
+                  diy_risk_level=CASE WHEN $4 THEN 'red' ELSE diy_risk_level END, updated_at=NOW()
+            WHERE id=$3 AND homeowner_user_id=$5`,
+          [JSON.stringify(nextAssessment), JSON.stringify({ ...prevReport, fixeraDiy: nextDiy }), jobId, active, req.authUser.id]
+        );
+        await recordDiySafetyEvent(pool, {
+          userId: req.authUser.id, jobId, eventType: 'new_hazard_reported', riskLevel: active ? 'red' : 'yellow',
+          previousRiskLevel: prior.diy_risk_level || null, riskReasonCodes: triage.reasonCodes, req,
+        }).catch(() => {});
+        // Not an active hazard by the rules: the caller re-runs the full assessment with this text.
+        return res.json({ ok: true, hazard: hazardReport, assessment: nextAssessment, reassess: !active });
+      }
       const stepIndex = req.body?.stepIndex == null ? null : Number(req.body.stepIndex);
       if (event.startsWith('step_') && (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex > 40)) {
         return res.status(400).json({ ok: false, code: 'INVALID_STEP_INDEX', message: 'A valid repair step is required.' });
