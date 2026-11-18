@@ -212,3 +212,28 @@ test('Bug 005: a gas emergency matches only gas-qualified contractors; none → 
   assert.match(none.no_matched_contractors_note, /licensed gas technician/);
   assert.match(none.no_matched_contractors_note, /Nobody has been dispatched/);
 });
+
+test('faucet report: a stale "Electrical" selection never produces an electrical question when the description and model say plumbing', async () => {
+  const { analyzeRepairStructured } = await import('./index.js');
+  const prev = { key: process.env.GEMINI_API_KEY, provider: process.env.AI_PROVIDER, vertex: process.env.GOOGLE_GENAI_USE_VERTEXAI };
+  const orig = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'test-key'; process.env.AI_PROVIDER = 'gemini'; delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+    category: 'plumbing', summary: 'Bathroom faucet drips from the spout.', confidence: 0.85, urgency: 'low', safe_diy_allowed: true, diy_difficulty: 'easy',
+    recommended_fix: { approach: 'diy', summary: 'Replace the cartridge.', why: 'Worn seal.' },
+    questions_needed: ['Is the drip from the spout or the handle?'],
+    diy_guide_steps: [1, 2, 3, 4, 5, 6].map((n) => ({ step_number: n, title: `Step ${n}`, instruction: `Do step ${n}` })) }) }] } }] }) });
+  try {
+    const r = await analyzeRepairStructured({ category: 'electrical', job: { title: 'Other · Electrical' },
+      description: 'My bathroom faucet keeps dripping even when I turn it off completely. It is a slow drip and there is no visible water damage.' });
+    const a = r.assessment;
+    assert.equal(a.category, 'plumbing');
+    assert.notEqual(a.category_conflict, true);
+    assert.ok(!JSON.stringify(a.questions_needed || []).toLowerCase().includes('electrical'), JSON.stringify(a.questions_needed));
+  } finally {
+    globalThis.fetch = orig;
+    for (const [k, env] of [['key', 'GEMINI_API_KEY'], ['provider', 'AI_PROVIDER'], ['vertex', 'GOOGLE_GENAI_USE_VERTEXAI']]) {
+      if (prev[k] === undefined) delete process.env[env]; else process.env[env] = prev[k];
+    }
+  }
+});

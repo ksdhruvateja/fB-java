@@ -508,27 +508,46 @@ export function tradeFamily(value) {
   return TRADE_FAMILIES.find(([, re]) => re.test(key))?.[0] || null;
 }
 
+/** Trade named by a piece of text, or null. Plumbing hardware outranks a passing "outlet". */
+export function categoryFromText(text = '') {
+  const t = String(text).toLowerCase();
+  const isPlumbingHardware = /\b(faucet|sink|aerator|cartridge|spindle|valve|pipe|nut|bolt|rubber\s+washer|flat\s+washer|slip\s+washer)\b/.test(t);
+  // "dryer" means the clothes dryer, not a hair / blow dryer plugged into an outlet.
+  if (/\b(refrigerator|fridge|freezer|dishwasher|washing\s+machine|clothes\s+washer|(?<!\b(?:hair|blow)[\s-])dryer|oven|stove|microwave)\b/.test(t)
+    || (/\bwasher\b/.test(t) && !isPlumbingHardware)) return 'appliances';
+  if (/air conditioner|\bac\b|furnace|thermostat|hvac|heat pump/.test(t)) return 'hvac';
+  const wiring = /\b(outlets?|breakers?|wiring|electrical|light switch|light fixtures?|gfci)\b/.test(t);
+  if (wiring && !isPlumbingHardware) return 'electrical';
+  if (/\b(faucet|sink|toilet|pipe|drain\w*|water heater|plumbing|shower|tub)\b/.test(t)) return 'plumbing';
+  if (wiring) return 'electrical';
+  if (/\b(roof|gutter|shingle)\w*/.test(t)) return 'roofing';
+  if (/water damage|flood/.test(t)) return 'water_damage';
+  return null;
+}
+
+/**
+ * Which service this really is. The homeowner's own description and the model (which also sees
+ * the photos) outrank the selected service: a stale or mis-tapped selection ("Electrical" for a
+ * dripping faucet) is corrected quietly, never turned into "confirm the electrical category"
+ * (QA reports FIX-001/002 and the faucet report). The old code mixed the selected service and
+ * the job title into the evidence, so a stale "Electrical" outvoted "faucet". Only when the
+ * description and the model genuinely disagree about a hazard trade does Fixera ask — naming both.
+ */
 function reconcileAssessmentCategory(assessment, input) {
   if (!assessment) return assessment;
-  const scenario = [input.category, input.job?.title, input.description, input.job?.equipmentKey].filter(Boolean).join(' ').toLowerCase();
-  const isPlumbingHardware = /\b(faucet|sink|aerator|cartridge|spindle|valve|pipe|nut|bolt|rubber\s+washer|flat\s+washer|slip\s+washer)\b/.test(scenario);
-  // "dryer" means the clothes dryer, not a hair / blow dryer plugged into an outlet.
-  const evidenceCategory = /\b(refrigerator|fridge|freezer|dishwasher|washing\s+machine|clothes\s+washer|(?<!\b(?:hair|blow)[\s-])dryer|oven|stove|microwave)\b/.test(scenario)
-    || (/\bwasher\b/.test(scenario) && !isPlumbingHardware)
-    ? 'appliances'
-    : /air conditioner|\bac\b|furnace|thermostat|hvac|heat pump/.test(scenario)
-      ? 'hvac'
-      : /outlet|breaker|wiring|electrical|light switch|light fixture/.test(scenario)
-        ? 'electrical'
-        : /faucet|sink|toilet|pipe|drain|water heater|plumbing/.test(scenario)
-          ? 'plumbing'
-          : /roof|gutter|shingle/.test(scenario)
-            ? 'roofing'
-            : /water damage|flood/.test(scenario)
-              ? 'water_damage'
-              : canonicalCategory(input.category);
+  const described = categoryFromText([input.description, input.job?.equipmentKey].filter(Boolean).join(' '));
+  const selected = canonicalCategory(input.category);
   const modelCategory = canonicalCategory(assessment.category);
-  if (!evidenceCategory || !modelCategory || evidenceCategory === modelCategory) return assessment;
+  const evidenceCategory = described || selected;
+  if (!evidenceCategory || !modelCategory) return assessment;
+  const sameTrade = (a, b) => a === b || Boolean(tradeFamily(a) && tradeFamily(a) === tradeFamily(b));
+  if (sameTrade(evidenceCategory, modelCategory)) {
+    // Description and model agree; a different selected service was just a wrong selection.
+    if (selected && !sameTrade(selected, modelCategory)) {
+      return { ...assessment, category: modelCategory, category_corrected_from: selected };
+    }
+    return assessment;
+  }
   // Only a different TRADE is a real conflict (e.g. washer on appliances vs house wiring), and
   // only when a hazard trade is involved: those change which safety rules apply. Interior vs
   // exterior vs property-care mix-ups (a wooden gate called "carpentry") change nothing, and
@@ -538,7 +557,8 @@ function reconcileAssessmentCategory(assessment, input) {
   if (!evidenceFamily || !modelFamily || evidenceFamily === modelFamily) return assessment;
   if (!HAZARD_FAMILIES.has(evidenceFamily) && !HAZARD_FAMILIES.has(modelFamily)) return assessment;
 
-  const conflict = `The selected service, equipment, or written details indicate ${evidenceCategory}, while the model classified ${modelCategory}. Confirm the category before relying on a repair plan.`;
+  const label = (c) => String(c).replace(/_/g, ' ');
+  const conflict = `Your description points to ${label(evidenceCategory)}, while the photos and details look like ${label(modelCategory)}. Confirm which one needs fixing before relying on a repair plan.`;
   return {
     ...assessment,
     category: evidenceCategory,
@@ -549,7 +569,8 @@ function reconcileAssessmentCategory(assessment, input) {
     safe_diy_allowed: false,
     diy_difficulty: 'blocked',
     needs_confirmation: [...new Set([...(assessment.needs_confirmation || []), conflict])],
-    questions_needed: [...new Set([...(assessment.questions_needed || []), `Please confirm the issue belongs to the ${evidenceCategory.replace(/_/g, ' ')} category.`])],
+    questions_needed: [...new Set([...(assessment.questions_needed || []),
+      `Is the problem with the ${label(evidenceCategory)} you described, or with ${label(modelCategory)} (what the photo shows)?`])],
   };
 }
 

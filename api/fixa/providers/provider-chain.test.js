@@ -86,7 +86,9 @@ test('Fixera falls back from the preferred OpenAI provider to OpenRouter with th
     assert.equal(result.assessment.confidence, 0.55);
     assert.equal(result.assessment.safe_diy_allowed, false);
     assert.deepEqual(result.assessment.diy_steps, []);
-    assert.ok(result.assessment.needs_confirmation.some((item) => item.includes('Confirm the category')));
+    // A refrigerator described by the homeowner but classified as plumbing by the model is a real
+    // conflict: Fixera names both and asks which one needs fixing.
+    assert.ok(result.assessment.needs_confirmation.some((item) => /description points to appliances/.test(item) && /look like plumbing/.test(item)));
     // Needs more info: every question is asked first; tools, parts and causes are withheld until answered.
     assert.equal(result.assessment.assessment_stage, 'needs_more_info');
     assert.deepEqual(result.assessment.tools_required, []);
