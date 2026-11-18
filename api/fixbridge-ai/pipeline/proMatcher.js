@@ -68,6 +68,10 @@ function briefTrade(assessment, policy) {
   const codes = hazardCodes(assessment);
   const hazardTrade = HAZARD_TRADES.find(([keys]) => keys.some((k) => codes.includes(k) || codes.includes(k.toUpperCase())))?.[1];
   const modelTrade = String(assessment?.recommended_trade || '').toLowerCase();
+  // A hazard that legally needs a specific trade (gas → licensed gas technician, live wiring →
+  // electrician, springs, refrigerant...) always wins over the model's own pick: a gas leak was
+  // briefed as "licensed plumber". Only the catch-all fire/emergency trade defers to the model.
+  if (hazardTrade && hazardTrade !== 'licensed_contractor') return hazardTrade;
   if (hazardTrade && GENERIC_TRADES.has(modelTrade)) return hazardTrade;
   if (!GENERIC_TRADES.has(modelTrade)) return modelTrade;
   return hazardTrade || policy.recommendedTrade || 'handyman';
@@ -122,7 +126,9 @@ export async function buildModeBProfessionalBrief(pool, {
       observed_evidence: Array.isArray(assessment?.observed_evidence) ? assessment.observed_evidence.slice(0, 8) : [],
       clarification_limit_reached: Boolean(assessment?.diy_safety?.clarification_limit_reached),
     },
-    estimated_cost_range: low != null && high != null
+    // No price during an emergency (gas, fire, CO...): there is no diagnosis yet, and a dollar
+    // range next to "leave the house" reads like a confirmed repair quote.
+    estimated_cost_range: low != null && high != null && briefUrgency(assessment) !== 'emergency'
       ? {
           currency: 'USD',
           low: Number(low),

@@ -398,8 +398,11 @@ export default function ServiceTrackingCard({
           <div className="flex items-start gap-2">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              We&apos;re matching a verified technician. You&apos;ll see their profile and arrival window here once
-              assigned.
+              {/* Only say a technician is being matched once the homeowner actually requested one:
+                  right after an AI assessment nothing is booked or dispatched yet. */}
+              {["paid_for_dispatch", "awaiting_contractor", "contractor_invited"].includes(String(job.status))
+                ? <>We&apos;re matching a verified technician. You&apos;ll see their profile and arrival window here once assigned.</>
+                : <>No professional has been requested yet — nothing is booked or dispatched until you choose to.</>}
               {editable && onChangeSchedule ? (
                 <>
                   {" "}

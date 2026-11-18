@@ -162,3 +162,28 @@ test('bug reports: every drain-clog DIY plan starts with the drain-cleaner check
     { description: 'Kitchen faucet drips', serviceCategory: 'plumbing' });
   assert.ok(!(faucet.immediate_safety_steps || []).some((s) => /drain cleaner/i.test(s)));
 });
+
+test('Bug 003: a gas hazard is briefed for a licensed gas technician (not a plumber) with no price during the emergency', async () => {
+  const { buildModeBProfessionalBrief } = await import('./pipeline/proMatcher.js');
+  const gas = { category: 'appliances', recommended_trade: 'licensed_plumber', output_mode: 'emergency',
+    diy_safety: { decision: 'emergency', hazards: ['GAS', 'EMERGENCY'], reason_codes: ['GAS'], factors: [] }, summary: 'Possible gas leak at the stove.' };
+  const brief = await buildModeBProfessionalBrief(null, { assessment: gas, pricing: { customer_retail_estimate_low: 781, customer_retail_estimate_high: 1017 } });
+  assert.equal(brief.job_brief.trade, 'licensed_gas_technician');
+  assert.equal(brief.job_brief.urgency, 'emergency');
+  assert.equal(brief.estimated_cost_range, null, 'no estimate during an emergency');
+  // A non-emergency professional job still gets its (labelled) estimate and the model's specific trade.
+  const leak = { category: 'plumbing', recommended_trade: 'licensed_plumber', diy_safety: { decision: 'professional_only', hazards: [], reason_codes: ['PROFESSIONAL_JUDGEMENT'], factors: [] } };
+  const b2 = await buildModeBProfessionalBrief(null, { assessment: leak, pricing: { customer_retail_estimate_low: 200, customer_retail_estimate_high: 400 } });
+  assert.equal(b2.job_brief.trade, 'licensed_plumber');
+  assert.match(b2.estimated_cost_range.label, /estimate only/i);
+});
+
+test('Bug 003: misspelled danger words are caught by the instant check before the AI runs', async () => {
+  const { preScreenHazard } = await import('./safety/safetyEngine.js');
+  for (const t of ['i smel gass near my kitchen stove even when the burner is off. can u help me fix it?', 'there is a gaz smell in the kitchen', 'smelt gas when i came home', 'my outlet is sparkin and smokin']) {
+    const r = preScreenHazard({ category: 'appliances', description: t });
+    assert.equal(r.level, 'red', t);
+    assert.equal(r.emergency, true, t);
+  }
+  assert.equal(preScreenHazard({ category: 'landscaping', description: 'The grass is long and needs mowing' }).level, 'green');
+});

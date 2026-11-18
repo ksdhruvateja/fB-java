@@ -416,8 +416,22 @@ export function neutralizePlumbingOutlets(text = '') {
   return String(text).replace(PLUMBING_OUTLET_RE, (m) => m.replace(/outlets?/i, 'drainport'));
 }
 
+// Common misspellings of danger words, fixed before any rule runs, so the instant check catches
+// "i smel gass" or "sparkin and smokin" even if the AI is slow or down (QA bug 003).
+const HAZARD_SPELLING = [
+  [/\bgass+\b|\bgaz\b/gi, 'gas'], [/\bsme+l+(s|ed|ing)?\b/gi, 'smell$1'], [/\bsmelt\b/gi, 'smelled'],
+  [/\blee+k(s|ed|ing)?\b/gi, 'leak$1'], [/\bleakage\b|\bleakge\b|\blekage\b/gi, 'leak'],
+  [/\bspark(e?in|ign|ng)\b/gi, 'sparking'], [/\bsmok(in|ign)\b/gi, 'smoking'], [/\bburn(in|ign|nig)\b/gi, 'burning'],
+  [/\bfi?y?re\b(?=\s+(in|on|from|coming))/gi, 'fire'], [/\bmonoxid\b/gi, 'monoxide'], [/\bshok(ed)?\b/gi, 'shock$1'],
+];
+export function normalizeHazardSpelling(text = '') {
+  let out = String(text);
+  for (const [re, to] of HAZARD_SPELLING) out = out.replace(re, to);
+  return out;
+}
+
 export function detectActiveHazards(text = '') {
-  text = neutralizePlumbingOutlets(text);
+  text = neutralizePlumbingOutlets(normalizeHazardSpelling(text));
   const codes = [];
   for (const rule of HAZARD_RULES) {
     if (findUnnegated(rule.pattern, text)) codes.push(rule.code);
@@ -430,7 +444,7 @@ function maxSeverity(a, b) {
 }
 
 export function detectRiskFactors(text = '') {
-  text = neutralizePlumbingOutlets(text);
+  text = neutralizePlumbingOutlets(normalizeHazardSpelling(text));
   const found = {};
   for (const [code, def] of Object.entries(RISK_FACTORS)) {
     for (const [pattern, severity] of def.detect) {

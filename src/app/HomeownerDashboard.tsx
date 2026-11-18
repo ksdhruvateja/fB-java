@@ -460,6 +460,8 @@ export default function HomeownerDashboard({
   const [reportPath, setReportPath] = useState<"ai" | "experts" | null>(null);
   const [requestSystemId, setRequestSystemId] = useState<string>("");
   const [issueArea, setIssueArea] = useState<ServiceLocation | "">("");
+  /** Emergency result: the repair booking shows only after the homeowner confirms it was made safe. */
+  const [emergencyClearedJobId, setEmergencyClearedJobId] = useState<number | null>(null);
   const [category, setCategory] = useState<HomeownerService | "">("");
   const [adaptiveAnswers, setAdaptiveAnswers] = useState<AdaptiveAnswers>({});
   const [description, setDescription] = useState("");
@@ -3849,6 +3851,7 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
 
   // RED / professional-only result: show one clear path (safety → brief → book a pro), no DIY UI.
   const isRedResult = Boolean(activeJob) && (getHomeownerDiyRisk(activeJob) === "red" || activeJob?.aiAssessment?.output_mode === "pro_brief" || activeJob?.aiAssessment?.output_mode === "emergency");
+  const isEmergencyResult = Boolean(activeJob) && (activeJob?.aiAssessment?.output_mode === "emergency" || activeJob?.aiAssessment?.diy_safety?.decision === "emergency");
 
   return (
     <ProFeatureProvider
@@ -4851,7 +4854,24 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                     </p>
                                   </div>
                                 ) : null}
-                                {activeJob ? (
+                                {/* Emergency (gas, fire, CO...): booking a repair is NOT emergency help. The booking
+                                    card stays hidden until the homeowner confirms the scene was made safe. */}
+                                {isEmergencyResult && emergencyClearedJobId !== activeJob?.id ? (
+                                  <div role="note" className="rounded-xl border-2 border-red-600/50 bg-red-600/5 p-4 text-sm">
+                                    <p className="font-semibold">First get safe — booking a repair is not emergency help.</p>
+                                    <p className="mt-1">
+                                      Leave the home now and call 911 or your gas / electric utility from outside. A FixBridge booking does not send emergency responders.
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEmergencyClearedJobId(activeJob?.id ?? null)}
+                                      className="mt-3 rounded-xl border border-border bg-background px-4 py-2 text-sm font-semibold"
+                                    >
+                                      The emergency is over and it has been made safe — book a repair
+                                    </button>
+                                  </div>
+                                ) : null}
+                                {activeJob && !(isEmergencyResult && emergencyClearedJobId !== activeJob.id) ? (
                                   <ServiceTrackingCard
                                     job={jobs.find((j) => j.id === activeJob.id) || activeJob}
                                     compact
