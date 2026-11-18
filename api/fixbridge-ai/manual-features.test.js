@@ -190,7 +190,12 @@ test('Bug 003: misspelled danger words are caught by the instant check before th
 
 test('Bug 004: the request title follows the corrected category; a gas hazard is titled Gas Appliance', async () => {
   const { retitledForCategory } = await import('../managed-routes.js');
-  assert.equal(retitledForCategory('Other · Electrical', 'appliances', { diy_safety: { hazards: ['GAS', 'EMERGENCY'] } }), 'Other · Gas Appliance');
+  assert.equal(retitledForCategory('Other · Electrical', 'appliances', { diy_safety: { hazards: ['GAS', 'EMERGENCY'] } }), 'Gas Appliance · Gas Smell');
+  assert.equal(retitledForCategory('Other · Electrical', 'electrical', { diy_safety: { hazards: ['ELECTRICAL_DAMAGE'] }, summary: 'Burn marks around the outlet' }), 'Electrical · Burnt Outlet');
+  assert.equal(retitledForCategory('Other · Electrical', 'electrical', {}), null, 'no problem known → title kept');
+  assert.equal(retitledForCategory('Electrical · Burnt Outlet', 'electrical', { diy_safety: { hazards: ['ELECTRICAL_DAMAGE'] }, summary: 'burnt outlet' }), null, 'second pass is stable');
+  assert.equal(retitledForCategory('Electrical · Burnt Outlet', 'electrical', {}), null, 'second pass without problem keeps it');
+  assert.equal(retitledForCategory('Kitchen · Electrical', 'electrical', { diy_safety: { hazards: ['ELECTRICAL_DAMAGE'] }, summary: 'burnt outlet' }), null, 'a known room is kept');
   assert.equal(retitledForCategory('Kitchen · Electrical', 'appliances', {}), 'Kitchen · Appliance');
   assert.equal(retitledForCategory('Bathroom · Plumbing', 'plumbing', {}), null);
   assert.equal(retitledForCategory('Kitchen sink pipe leaking water', 'plumbing', {}), null, 'a title the homeowner typed is kept');
@@ -252,4 +257,38 @@ test('QA burnt outlet: historical damage → urgent electrician; active smoke/sp
   assert.equal(run('The outlet is hot to the touch and smells like burning', 'Normal-looking white outlet.', 'medium'), 'emergency');
   assert.equal(run('My wall outlet has turned black around the plug holes.', 'Scorched outlet.', 'emergency', ['Sparks are visible coming out of the outlet slots']), 'emergency');
   assert.equal(run('There was smoke yesterday and it is smoking again now', 'Outlet smoking.', 'emergency'), 'emergency');
+});
+
+test('QA burnt outlet: the estimate explains itself — visit, labor and parts add up to the range shown', async () => {
+  const { computePreliminaryRetail, buildEstimateBreakdown } = await import('../pricing.js');
+  const assessment = { category: 'electrical', service_type: 'replacement', estimated_labor_hours_min: 1, estimated_labor_hours_max: 2, confidence: 0.7 };
+  const pricing = computePreliminaryRetail(assessment, undefined, { zip: '10001' });
+  const rows = buildEstimateBreakdown(pricing.customer_retail_estimate_low, pricing.customer_retail_estimate_high, pricing.cost_components);
+  assert.deepEqual(rows.map((r) => r.key), ['visit', 'labor', 'parts']);
+  assert.match(rows[1].label, /1–2 hrs/);
+  assert.equal(rows.reduce((s, r) => s + r.low, 0) <= pricing.customer_retail_estimate_high, true);
+  // Each column adds up exactly (labor absorbs rounding).
+  const lowSum = buildEstimateBreakdown(526, 794, pricing.cost_components);
+  assert.equal(lowSum.reduce((s, r) => s + r.low, 0), 526);
+  assert.equal(lowSum.reduce((s, r) => s + r.high, 0), 794);
+  assert.equal(lowSum[0].low, lowSum[0].high, 'the visit is one fixed fee');
+  assert.ok(lowSum.every((r) => r.low >= 0 && r.high >= r.low));
+  assert.equal(buildEstimateBreakdown(null, null, pricing.cost_components), null);
+  assert.equal(buildEstimateBreakdown(500, 700, null), null);
+
+  const { buildModeBProfessionalBrief } = await import('./pipeline/proMatcher.js');
+  const pool = { query: async () => ({ rows: [] }) };
+  const brief = await buildModeBProfessionalBrief(pool, { assessment: { ...assessment, urgency: 'high', diy_safety: { hazards: ['ELECTRICAL_DAMAGE'] } }, pricing });
+  assert.equal(brief.estimated_cost_range.breakdown.length, 3);
+  assert.match(brief.estimated_cost_range.scope.excludes, /quoted separately/);
+  const emergency = await buildModeBProfessionalBrief(pool, { assessment: { ...assessment, urgency: 'emergency', diy_safety: { decision: 'emergency', hazards: ['LIVE_ELECTRICAL'] } }, pricing });
+  assert.equal(emergency.estimated_cost_range, null, 'still no price during an emergency');
+});
+
+test('QA burnt outlet: reworded duplicate findings are merged, different findings kept', async () => {
+  const { dedupeFindings } = await import('../../src/app/diy/findingsDedupe.ts');
+  assert.deepEqual(
+    dedupeFindings(['Burn marks around the outlet', 'Visible burn marks around the outlet face', 'Melted plastic on the outlet', 'Outlet has burn marks']),
+    ['Visible burn marks around the outlet face', 'Melted plastic on the outlet'],
+  );
 });

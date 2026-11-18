@@ -1623,12 +1623,44 @@ export function titleServiceLabel(category) {
   const key = String(category || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
   return TITLE_SERVICE_LABELS.find(([re]) => re.test(key))?.[1] || null;
 }
+/** Short title-case name of the specific problem ("Burnt Outlet"), or null when unsure. */
+export function problemTitleLabel(assessment = null) {
+  if (!assessment) return null;
+  const codes = [...(assessment?.diy_safety?.hazards || []), ...(assessment?.diy_risk_reason_codes || [])].map(String);
+  const text = [assessment.service_subcategory, assessment.summary, ...(Array.isArray(assessment.visual_findings) ? assessment.visual_findings : [])]
+    .filter(Boolean).join(' ').toLowerCase();
+  if (codes.includes('ELECTRICAL_DAMAGE')) {
+    if (/\b(outlet|receptacle|socket|plug)\b/.test(text)) return 'Burnt Outlet';
+    if (/\bswitch\b/.test(text)) return 'Burnt Switch';
+    if (/\bpanel|breaker\b/.test(text)) return 'Panel Damage';
+    return 'Burnt Wiring';
+  }
+  if (codes.includes('GAS')) return 'Gas Smell';
+  const sub = String(assessment.service_subcategory || '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!sub || sub.length > 32 || sub.split(' ').length > 4 || /^(other|general|unknown|misc)/i.test(sub)) return null;
+  return sub.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+/**
+ * "<room> · <service>" titles. When the room is unknown ("Other"), the title names the
+ * service and the specific problem instead — "Electrical · Burnt Outlet", not "Other · Electrical".
+ */
 export function retitledForCategory(title, category, assessment = null) {
   const codes = [...(assessment?.diy_safety?.hazards || []), ...(assessment?.diy_risk_reason_codes || [])].map(String);
   const label = codes.includes('GAS') ? 'Gas Appliance' : titleServiceLabel(category);
   const t = String(title || '');
   if (!label || !t.includes(' · ')) return null;
-  const next = t.replace(/ · [^·]*$/, ` · ${label}`);
+  const room = t.slice(0, t.lastIndexOf(' · ')).trim();
+  const problem = problemTitleLabel(assessment);
+  const serviceLabels = new Set(['gas appliance', ...TITLE_SERVICE_LABELS.map(([, l]) => l.toLowerCase())]);
+  const alreadyProblemTitle = serviceLabels.has(room.toLowerCase()); // "Electrical · Burnt Outlet" from an earlier pass
+  let next;
+  if (alreadyProblemTitle) {
+    next = problem && problem.toLowerCase() !== label.toLowerCase() ? `${label} · ${problem}` : t;
+  } else if (/^(other|general|unknown|not sure)?$/i.test(room) && problem && problem.toLowerCase() !== label.toLowerCase()) {
+    next = `${label} · ${problem}`;
+  } else {
+    next = t.replace(/ · [^·]*$/, ` · ${label}`);
+  }
   return next === t ? null : next;
 }
 /**

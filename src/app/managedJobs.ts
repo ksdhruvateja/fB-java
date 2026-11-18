@@ -157,7 +157,11 @@ export type ModeBProfessional = {
     observed_evidence?: string[];
     clarification_limit_reached?: boolean;
   };
-  estimated_cost_range: { currency: string; low: number; high: number; label: string; assumptions?: string[] } | null;
+  estimated_cost_range: {
+    currency: string; low: number; high: number; label: string; assumptions?: string[];
+    breakdown?: Array<{ key: string; label: string; low: number; high: number; note?: string }> | null;
+    scope?: { includes?: string; excludes?: string } | null;
+  } | null;
   matched_contractors: Array<{ id: number; name: string; trade?: string | null; matchScore?: number }>;
   no_matched_contractors_note?: string | null;
 };

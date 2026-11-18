@@ -1,6 +1,7 @@
 import { AlertOctagon, HardHat, ShieldAlert, Users } from "lucide-react";
 import type { ModeBProfessional, PreScreenResult, StructuredAssessment } from "../managedJobs";
 import { emergencyBannerCopy } from "../diySafetyCopy";
+import { dedupeFindings } from "./findingsDedupe";
 
 function list(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
@@ -93,9 +94,9 @@ export function FixeraFindingsCard({ assessment }: { assessment: StructuredAsses
   const a = assessment as StructuredAssessment & {
     visual_findings?: unknown; observed_evidence?: unknown; likely_causes?: unknown; diy_risk_reasons?: unknown;
   };
-  const sees = [...list(a.visual_findings), ...list(a.observed_evidence)].filter((v, i, all) => all.indexOf(v) === i).slice(0, 5);
-  const causes = list(a.likely_causes).slice(0, 4);
-  const why = list(a.diy_risk_reasons ?? a.diy_safety?.reasons).slice(0, 4);
+  const sees = dedupeFindings([...list(a.visual_findings), ...list(a.observed_evidence)], 5);
+  const causes = dedupeFindings(list(a.likely_causes), 4);
+  const why = dedupeFindings(list(a.diy_risk_reasons ?? a.diy_safety?.reasons), 4);
   if (!a.summary && !sees.length && !causes.length && !why.length) return null;
   return (
     <section aria-label="What Fixera found" className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
@@ -136,6 +137,11 @@ export function AssessmentHazardBanner({ assessment }: { assessment: StructuredA
   );
 }
 
+function money(low: number, high: number): string {
+  const f = (n: number) => `$${Math.round(n).toLocaleString()}`;
+  return low === high ? f(low) : `${f(low)}–${f(high)}`;
+}
+
 /**
  * Phase 7.6–7.8 Mode B: professional job brief, estimate and matched approved pros.
  * Never shows DIY steps.
@@ -173,6 +179,28 @@ export function ProBriefCard({ assessment }: { assessment: StructuredAssessment 
           <dd className="font-medium">{range ? `$${range.low.toLocaleString()}–$${range.high.toLocaleString()}` : "After inspection"}</dd>
         </div>
       </dl>
+      {range?.breakdown?.length ? (
+        <div className="mt-3 rounded-md border border-border p-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">How the estimate adds up</p>
+          <ul className="mt-1 divide-y divide-border">
+            {range.breakdown.map((row) => (
+              <li key={row.key} className="flex items-start justify-between gap-3 py-1.5">
+                <span>
+                  <span className="font-medium">{row.label}</span>
+                  {row.note ? <span className="block text-xs text-muted-foreground">{row.note}</span> : null}
+                </span>
+                <span className="shrink-0 tabular-nums">{money(row.low, row.high)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {range?.scope?.includes || range?.scope?.excludes ? (
+        <div className="mt-2 space-y-1 text-xs">
+          {range.scope.includes ? <p><span className="font-semibold">Included: </span>{range.scope.includes}</p> : null}
+          {range.scope.excludes ? <p><span className="font-semibold">Not included: </span>{range.scope.excludes}</p> : null}
+        </div>
+      ) : null}
       {range?.label ? <p className="mt-1 text-xs text-muted-foreground">{range.label}</p> : null}
       <div className="mt-3">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

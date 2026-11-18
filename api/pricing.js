@@ -166,7 +166,52 @@ export function estimateContractorNet(assessment, rules = DEFAULT_PRICING_RULES)
   const hourly = num(baseline.hourly, 100);
   const low = Math.round((trip + hoursMin * hourly + materials * 0.6) * complexityMult);
   const high = Math.round((trip + hoursMax * hourly + materials * 1.2) * complexityMult);
-  return { low, high, category: cat, service_type: svcRaw };
+  return {
+    low, high, category: cat, service_type: svcRaw,
+    // What the range is made of — used to explain the estimate to the homeowner.
+    components: {
+      hours_min: hoursMin, hours_max: hoursMax,
+      visit: trip,
+      labor_low: hoursMin * hourly, labor_high: hoursMax * hourly,
+      parts_low: materials * 0.6, parts_high: materials * 1.2,
+    },
+  };
+}
+
+const roundTo5 = (n) => Math.max(0, Math.round(n / 5) * 5);
+
+/**
+ * Splits the customer range into visit/inspection, labor and parts in the same proportions
+ * the estimate was built from, so the three lines always add up to the range shown.
+ * Returns null when there is no range or no components.
+ */
+export function buildEstimateBreakdown(low, high, components) {
+  const c = components || {};
+  const lo = Number(low);
+  const hi = Number(high);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0) return null;
+  const baseLow = num(c.visit, 0) + num(c.labor_low, 0) + num(c.parts_low, 0);
+  const baseHigh = num(c.visit, 0) + num(c.labor_high, 0) + num(c.parts_high, 0);
+  if (baseLow <= 0 || baseHigh <= 0) return null;
+  // The visit is one fixed fee; parts scale with the range; labor is the remainder,
+  // so the "from" column adds up to `low` and the "to" column adds up to `high` exactly.
+  const visit = roundTo5(((lo * num(c.visit, 0)) / baseLow + (hi * num(c.visit, 0)) / baseHigh) / 2);
+  const vL = visit;
+  const vH = visit;
+  const pL = roundTo5((lo * num(c.parts_low, 0)) / baseLow);
+  const pH = roundTo5((hi * num(c.parts_high, 0)) / baseHigh);
+  const lL = Math.round(lo) - vL - pL;
+  const lH = Math.round(hi) - vH - pH;
+  if (lL < 0 || lH < lL) return null; // would not add up honestly — show the total only
+  const fmtHours = (h) => (Number.isInteger(h) ? String(h) : h.toFixed(1));
+  const hMin = num(c.hours_min, 0);
+  const hMax = num(c.hours_max, hMin);
+  const hours = hMin && hMax ? (hMin === hMax ? `${fmtHours(hMin)} hr` : `${fmtHours(hMin)}–${fmtHours(hMax)} hrs`) : null;
+  return [
+    { key: 'visit', label: 'Visit & inspection', low: Math.min(vL, vH), high: Math.max(vL, vH), note: 'Trip and diagnosis on site' },
+    { key: 'labor', label: hours ? `Repair labor (${hours})` : 'Repair labor', low: Math.min(lL, lH), high: Math.max(lL, lH), note: 'Estimated time for the standard repair' },
+    { key: 'parts', label: 'Parts & materials allowance', low: Math.min(pL, pH), high: Math.max(pL, pH), note: 'Confirmed after inspection' },
+  ];
 }
 
 export function getLocationFactorByZip(zip) {
@@ -475,6 +520,7 @@ export function computePreliminaryRetail(assessment, rules = DEFAULT_PRICING_RUL
     customer_retail_estimate_high: Math.max(finalLow, finalHigh),
     estimated_contractor_net_low: net.low,
     estimated_contractor_net_high: net.high,
+    cost_components: net.components,
     internal: {
       low: lowCalc,
       high: highCalc,

@@ -53,7 +53,9 @@ t('admin adds Platform, Admin and Care fees; they apply to a non-member homeowne
   const current = await call('GET', '/api/pricing/rules', u.admin);
   assert.equal(current.status, 200);
   const rules = current.body.rules;
-  const existing = rules.professional_dispatch_pricing.lines;
+  // Re-runnable on the same test database: replace fees left by an earlier run instead of duplicating them.
+  const feeKeys = new Set(FEES.map((f) => f.key));
+  const existing = rules.professional_dispatch_pricing.lines.filter((l) => !feeKeys.has(l.key));
   rules.professional_dispatch_pricing.lines = [...existing, ...FEES];
   const saved = await call('PUT', '/api/pricing/rules', u.admin, { rules });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));

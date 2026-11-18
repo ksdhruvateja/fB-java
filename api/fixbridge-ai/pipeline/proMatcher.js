@@ -6,6 +6,7 @@
 
 import { filterEligibleContractors, rankEligibleContractors } from '../../contractor-matching.js';
 import { getServicePolicy } from '../policies/servicePolicies.js';
+import { buildEstimateBreakdown } from '../../pricing.js';
 
 /**
  * Words a contractor's registered trade must contain to take a job that legally needs that trade.
@@ -160,7 +161,13 @@ export async function buildModeBProfessionalBrief(pool, {
           currency: 'USD',
           low: Number(low),
           high: Number(high),
-          label: 'Estimated local labor + parts (estimate only, not a binding quote)',
+          label: 'Estimate only, not a binding quote. The professional confirms the price after inspecting it, before any work starts.',
+          // Visit/inspection, labor and parts — adds up to the range above (QA: explain the estimate).
+          breakdown: buildEstimateBreakdown(low, high, pricing?.cost_components),
+          scope: {
+            includes: `Inspection of the problem and the standard repair by a ${tradeLabel}.`,
+            excludes: 'Extra work found during the inspection (for example damaged wiring, pipes or parts behind the wall) is quoted separately, and only done if you approve it.',
+          },
           assumptions: pricing?.assumptions || [
             'Includes preliminary local diagnostic and standard repair labor range.',
             'Final quote depends on on-site contractor inspection and parts availability.',
