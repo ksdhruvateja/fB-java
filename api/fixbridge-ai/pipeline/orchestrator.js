@@ -20,6 +20,7 @@ import {
   enforceGuardrailsOnText,
   evaluateDiySafety,
   guidancePolicyForRisk,
+  MISSING_INFO_RE,
 } from '../safety/safetyEngine.js';
 import { createAssessmentGraph, getAssessmentGraphDescriptor } from '../graph/assessmentGraph.js';
 import { getLangSmithStatus, traceSpan } from '../observability/langsmith.js';
@@ -565,6 +566,11 @@ export function evaluateAssessmentEvidence(assessment, { imageCount = 0, clarifi
     reasons.push('more_evidence_needed');
   }
   if (confidence < EVIDENCE_CONFIDENCE_FLOOR) reasons.push('low_confidence');
+  // The model said in words that it cannot diagnose yet ("no symptoms described", "photo out of
+  // focus") while still marking the evidence as enough: ask rather than guess.
+  if (!reasons.includes('more_evidence_needed') && MISSING_INFO_RE.test([assessment?.summary, assessment?.diy_safety_rationale].filter(Boolean).join(' '))) {
+    reasons.push('more_evidence_needed');
+  }
   if (assessment?.category_conflict === true) reasons.push('category_conflict');
 
   const issues = (pa?.issues || []).filter((i) => i !== 'no_photo' || imageCount === 0);

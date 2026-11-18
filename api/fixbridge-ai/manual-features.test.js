@@ -114,3 +114,29 @@ test('landscaping and cleaning allow simple DIY; pest control, snow removal, sid
   for (const k of ['landscaping', 'cleaning']) assert.equal(getServicePolicy(k).diyPolicy, 'restricted_diy', k);
   for (const k of ['siding', 'concrete_and_driveways', 'pest_control', 'snow_removal']) assert.equal(getServicePolicy(k).diyPolicy, 'pro_only', k);
 });
+
+test('website run: a plumbing "outlet" (trap outlet arm) is not an electrical outlet; a wet wall outlet still is', async () => {
+  const { detectRiskFactors } = await import('./safety/safetyEngine.js');
+  const electric = (t) => Object.keys(detectRiskFactors(t)).filter((k) => /electric/.test(k));
+  for (const t of ['Active water droplets leaking from the joint between the trap body and the outlet arm.',
+    'leaking from the joint between the trap body and the outlet', 'The outlet pipe of the water heater is dripping', 'Water is leaking at the outlet of the pump']) {
+    assert.deepEqual(electric(t), [], t);
+  }
+  assert.ok(electric('Water is leaking onto the outlet behind the washer').includes('water_near_electrical'));
+  const sink = evaluateDiySafety({ category: 'plumbing', summary: 'Active water leak visible at the chrome bottle trap.',
+    visual_findings: ['Active water droplets leaking from the joint between the trap body and the outlet arm.'] },
+  { description: 'Water is dripping from the pipe under my bathroom sink', serviceCategory: 'plumbing' });
+  assert.notEqual(sink.diy_risk_level, 'red', JSON.stringify(sink.diy_risk_reason_codes));
+});
+
+test('website run: "cannot diagnose / no details" asks the homeowner instead of sending a professional', async () => {
+  const { runEvidenceGate } = await import('./pipeline/orchestrator.js');
+  const vague = { category: 'appliances', summary: 'Unspecified appliance issue reported without diagnostic details or visual evidence.', safe_diy_allowed: false, confidence: 0.3 };
+  assert.notEqual(evaluateDiySafety(vague, { description: 'It is not working right', serviceCategory: 'appliances' }).diy_risk_level, 'red');
+  assert.equal(runEvidenceGate(vague, { imageCount: 0 }).outcome, 'clarify');
+  const blurry = { summary: 'The washing machine issue cannot be diagnosed because the photo is completely blurry and no specific symptoms were described.', safe_diy_allowed: false, confidence: 0.9, photo_assessment: { usable_photo_count: 1, evidence_sufficient: true } };
+  assert.equal(runEvidenceGate(blurry, { imageCount: 1 }).outcome, 'clarify');
+  // A real professional job and a vague gas report stay RED.
+  assert.equal(evaluateDiySafety({ summary: 'Compressor has failed and must be replaced.', safe_diy_allowed: false, confidence: 0.9 }, { description: 'AC compressor is dead', serviceCategory: 'hvac_and_heating_cooling' }).diy_risk_level, 'red');
+  assert.equal(evaluateDiySafety({ summary: 'Cannot be diagnosed without more details.', safe_diy_allowed: false, confidence: 0.3 }, { description: 'I smell gas, not sure what it is', serviceCategory: 'other' }).diy_risk_level, 'red');
+});

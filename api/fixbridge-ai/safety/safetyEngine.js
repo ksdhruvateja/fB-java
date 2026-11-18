@@ -392,7 +392,32 @@ export function findGuardrailViolations(text = '') {
   return [...new Set(violated)];
 }
 
+// "Outlet" is also a plumbing word: the trap's outlet arm, a drain / pump / downspout outlet. Those
+// were read as an electrical outlet ("leaking at the trap outlet" → water near electrical → RED).
+// They are rewritten to a neutral word before any rule runs; "the outlet behind the washer" stays.
+const PLUMBING_OUTLET_RE = new RegExp(
+  String.raw`\b(trap|drain|sink|tub|bathtub|basin|waste|tailpiece|toilet|tank|faucet|spout|valve|pump|sump|downspout|gutter|vent|duct|hose|pipe|water|heater|dishwasher\s+drain)\s+outlets?\b`
+  + String.raw`|\boutlets?\s+(arm|pipe|tube|port|hose|line|fitting|nipple|elbow|connection|side|end|valve|of\s+the\s+(trap|drain|pipe|pump|valve|downspout|gutter|tank|hose))\b`
+  + String.raw`|\b(trap|drain|sink|tub|pipe|pump|downspout|gutter|hose)('s)?\s+(\w+\s+){0,3}and\s+(the\s+)?outlets?\s+(arm|pipe|tube|port|side|end)\b`
+  + String.raw`|\b(trap|drain|tailpiece|pipe|pump)\s+(body|nut|joint|bend|inlet)\s+(and|to)\s+(the\s+)?outlets?\b`,
+  'gi'
+);
+/** The model says it cannot see / diagnose the problem yet (as opposed to "this needs a pro"). */
+export const MISSING_INFO_RE = /\b(cannot|can'?t|could\s+not|unable\s+to)\s+(be\s+)?(diagnos\w*|determin\w*|identif\w*|assess\w*|confirm\w*|tell|see)\b|\bno\s+(specific\s+)?(symptoms?|details?|information)\b|\bwithout\s+(any\s+)?(diagnostic\s+)?(details?|information|symptoms?|evidence)\b|\b(insufficient|not\s+enough)\s+(information|detail|details|evidence|visual)\b|\b(out\s+of\s+focus|too\s+blurry|completely\s+blurry|unreadable|illegible)\b|\bunspecified\b|\bcontradicts?\s+the\s+(description|report)\b/i;
+export function modelNeedsMoreInfo(assessment = {}) {
+  const pa = assessment.photo_assessment || {};
+  return assessment.recommended_fix?.approach === 'needs_more_info'
+    || pa.evidence_sufficient === false
+    || (typeof assessment.confidence === 'number' && assessment.confidence < EVIDENCE_CONFIDENCE_FLOOR)
+    || MISSING_INFO_RE.test([assessment.summary, assessment.diy_safety_rationale, assessment.recommended_fix?.why].filter(Boolean).join(' '));
+}
+
+export function neutralizePlumbingOutlets(text = '') {
+  return String(text).replace(PLUMBING_OUTLET_RE, (m) => m.replace(/outlets?/i, 'drainport'));
+}
+
 export function detectActiveHazards(text = '') {
+  text = neutralizePlumbingOutlets(text);
   const codes = [];
   for (const rule of HAZARD_RULES) {
     if (findUnnegated(rule.pattern, text)) codes.push(rule.code);
@@ -405,6 +430,7 @@ function maxSeverity(a, b) {
 }
 
 export function detectRiskFactors(text = '') {
+  text = neutralizePlumbingOutlets(text);
   const found = {};
   for (const [code, def] of Object.entries(RISK_FACTORS)) {
     for (const [pattern, severity] of def.detect) {
@@ -724,6 +750,10 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
     return SEVERITY_RANK[f.severity] >= SEVERITY_RANK[at] && f.severity !== 'critical';
   });
   const modelSaysNoDiy = assessment.safe_diy_allowed === false || assessment.diy_difficulty === 'blocked';
+  // "No DIY" because the model cannot see or diagnose the problem (vague words, unreadable photo)
+  // is a reason to ASK, not to send a professional: with no hazard or pro-only factor it falls
+  // through to the evidence gate, which asks the homeowner (2 rounds, then a professional).
+  const modelLacksInfo = modelNeedsMoreInfo(assessment);
   const hadSteps = (assessment.diy_steps?.length || 0) + (assessment.diy_guide_steps?.length || 0) > 0;
   const leftSteps = diySteps.length + guideSteps.length > 0;
   const serviceProOnly = policy.diyPolicy === 'pro_only';
@@ -743,7 +773,7 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
       reasonCodes.push(f.code.toUpperCase());
       reasons.push(`${factorLabel(f.code)} at ${SEVERITY_WORD[f.severity]} risk${f.evidence ? ` (${f.evidence})` : ''}: only the safe actions below are appropriate.`);
     }
-  } else if (modelSaysNoDiy) {
+  } else if (modelSaysNoDiy && !modelLacksInfo) {
     decision = 'professional_only';
     reasonCodes.push('PROFESSIONAL_JUDGEMENT');
     reasons.push(assessment.diy_safety_rationale
