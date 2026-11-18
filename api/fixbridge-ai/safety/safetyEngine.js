@@ -482,6 +482,8 @@ const CHEMICAL_IN_DRAIN_RE = new RegExp(
 // Present tense only: "overflowed last week, now it just runs" is an ordinary running toilet.
 const TOILET_OVERFLOW_RE = /\btoilet\b[^.]{0,60}\b(overflow(?:s|ing)?\b|(rising|rises|risen|coming\s+up)\s+(to|toward|towards|over|near)\s+(the\s+)?(rim|top|edge)|spill\w*\s+(onto|on|over)\s+(the\s+)?floor)|\b(overflow(?:s|ing)?|water\s+(is\s+)?rising)\b[^.]{0,40}\btoilet\b/i;
 
+const DRAIN_CLOG_RE = /\b(slow(ly)?\s+drain\w*|drain\w*\s+(slow\w*|clog\w*|block\w*|back\w*)|clog\w*|block(ed|age)\s+(drain|sink|tub|pipe)|plung\w*|drain\s+snake|auger|p-?trap|bottle\s+trap|backed\s+up)\b/i;
+
 const PLUG_IN_APPLIANCE_RE = /\b(wash(er|ing\s+machine)|dryer|dish\s*washer|refrigerator|fridge|freezer|microwave|garbage\s+disposal|disposal|dehumidifier|ice\s+maker|wine\s+cooler|trash\s+compactor)\b/i;
 const HOUSE_WIRING_WORK_RE = /\b(breaker\s+panel|electrical\s+panel|load\s*center|fuse\s+box|junction\s+box|light\s+fixtures?|ceiling\s+fan|dimmer|light\s+switch|hard[- ]?wired|rewir\w*|wiring\s+run|new\s+circuit|melted|scorch\w*|burn(ing|t)\s+smell|spark\w*)\b/i;
 
@@ -885,8 +887,16 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
     };
   }
 
+  // Any drain / clog plan (plunger, snake, opening the trap) carries a fixed drain-cleaner check,
+  // whatever the AI wrote: caustic cleaner in the pipe makes plunging or opening it dangerous.
+  const drainWork = DRAIN_CLOG_RE.test([situationText, ...diySteps.map(stepText), ...guideSteps.map(stepText)].join('. '));
+  const drainCheck = 'Before you start: if you have poured a chemical drain cleaner into this drain in the last 24 hours, stop. Do not plunge or open the pipes; call a plumber and tell them which product you used.';
+  const drainStop = 'You used a chemical drain cleaner, or you see or smell chemical fumes — stop and call a plumber.';
+  const withDrainCheck = (list, line) => (drainWork && !(list || []).some((s) => /drain\s+cleaner/i.test(String(s))) ? [line, ...(list || [])] : list);
   return {
     ...base,
+    immediate_safety_steps: withDrainCheck(base.immediate_safety_steps || assessment.immediate_safety_steps, drainCheck),
+    stop_conditions: withDrainCheck(assessment.stop_conditions, drainStop),
     diy_steps: diySteps,
     diy_guide_steps: guideSteps,
     tools_required: tools,

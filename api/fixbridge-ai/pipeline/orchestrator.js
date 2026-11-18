@@ -125,6 +125,7 @@ Rules:
 5b. Judge DIY on the actual risk, not the category (except Pro-only services). Never include steps for opening electrical panels, live circuits, gas pipes, refrigerant/capacitors, roof walking, cutting framing, torch work, disturbing asbestos/lead, or garage door springs/cables.
 6. If you cannot identify the component, cause, or safe method with confidence >= 0.6, set recommended_fix.approach=needs_more_info, leave diy steps empty, set photo_assessment.evidence_sufficient=false, and ask specific photo_requests and questions_needed.
    The homeowner sees questions_needed and needs_confirmation as ONE list: write every question once, as a direct question in questions_needed, and never restate one of them in needs_confirmation.
+   An unknown brand or model is NOT a reason to withhold a plan for a common low-risk repair (dripping or leaking faucet, slow or clogged sink/tub drain, running toilet, loose trap nut, clogged aerator, dirty HVAC filter, loose hinge or handle): give the generic safe owner-level steps (shut the supply valves first; take the old cartridge, washer or flapper to the store to match it) with confidence >= 0.6, and ask for brand/model only as an optional detail. Ask only questions that change the safe next step, and only about this trade (never ask for an equipment label for a sink, drain, pipe, wall or door).
 7. When DIY is appropriate, provide 6-12 sequential, concrete steps covering shutoff, tools, expected_result, if_not, and when_to_stop.
 8. Return JSON only.
 `.trim();
@@ -552,6 +553,15 @@ function reconcileAssessmentCategory(assessment, input) {
   };
 }
 
+/** Equipment that has a model/serial label worth photographing (not a sink drain or a wall). */
+const LABELED_EQUIPMENT_RE = /\b(appliance|refrigerator|fridge|freezer|dishwasher|washer|washing\s+machine|dryer|oven|range|stove|cooktop|microwave|disposal|water\s+heater|boiler|furnace|air\s+condition\w*|heat\s+pump|thermostat|hvac|compressor|condenser|mini[- ]?split|garage\s+door\s+opener|smart\s+lock|doorbell|camera|router|generator|sump\s+pump|pump|ice\s+maker|dehumidifier|humidifier|softener|treadmill|controller|panel|breaker)\b/i;
+export function hasEquipmentLabel(assessment = {}) {
+  const category = String(assessment.category || '').toLowerCase();
+  if (/appliance|hvac|heating|cooling|smart_home/.test(category)) return true;
+  const text = [assessment.summary, assessment.service_subcategory, ...(Array.isArray(assessment.visual_findings) ? assessment.visual_findings : [])].filter(Boolean).join(' ');
+  return LABELED_EQUIPMENT_RE.test(text);
+}
+
 /**
  * Phase 6.7 Evidence Gate (Confidence >= 0.6 + 2-round clarification cap).
  */
@@ -576,10 +586,13 @@ export function evaluateAssessmentEvidence(assessment, { imageCount = 0, clarifi
   const issues = (pa?.issues || []).filter((i) => i !== 'no_photo' || imageCount === 0);
   let requests = pa?.photo_requests?.length ? pa.photo_requests : [];
   if (reasons.length && !requests.length) {
-    requests = imageCount
-      ? ['A clear, well-lit close-up of the problem area', 'A wider photo showing where it is in the room', 'The model/serial label of the equipment, if there is one']
-      : ['A clear, well-lit close-up of the problem area', 'A wider photo showing where it is in the room'];
+    requests = ['A clear, well-lit close-up of the problem area', 'A wider photo showing where it is in the room'];
+    // A model/serial label only matters for equipment (appliances, HVAC, water heaters, devices),
+    // never for a sink drain, a wall or a door.
+    if (imageCount && hasEquipmentLabel(assessment)) requests.push('The model/serial label of the equipment');
   }
+  // The model sometimes asks for a label on a plain fixture too: drop that request there.
+  if (!hasEquipmentLabel(assessment)) requests = requests.filter((r) => !/\b(model|serial)\b[^.]{0,30}\b(label|plate|number|tag|sticker)\b|\brating\s+plate\b/i.test(r));
 
   return {
     sufficient: reasons.length === 0,

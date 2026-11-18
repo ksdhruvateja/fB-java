@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Home, PlusCircle, LogOut, Sun, Moon, Menu, X,
   Loader2, ImagePlus, ShieldAlert, AlertTriangle, CheckCircle, DollarSign, Sparkles, HardHat, ArrowLeft, ArrowRight,
@@ -3451,6 +3451,11 @@ export default function HomeownerDashboard({
           sessionStorage.removeItem("fixbridge-partner-intake");
           clearIntakeDraft();
           setHasIntakeDraft(false);
+          // A submitted request must not leave its service / room selected for the next one: the old
+          // choice won over the new description (a sink request was filed as Electrical).
+          setRequestSystemId("");
+          setIssueArea("");
+          setAdaptiveAnswers({});
           setIntakeDraftSavedAt(null);
         } catch {
           // ignore
@@ -3499,6 +3504,11 @@ export default function HomeownerDashboard({
         sessionStorage.removeItem("fixbridge-partner-intake");
         clearIntakeDraft();
         setHasIntakeDraft(false);
+        // A submitted request must not leave its service / room selected for the next one: the old
+        // choice won over the new description (a sink request was filed as Electrical).
+        setRequestSystemId("");
+        setIssueArea("");
+        setAdaptiveAnswers({});
         setIntakeDraftSavedAt(null);
         // Keep code applied for this session in case they file another job;
         // clear intake flag only.

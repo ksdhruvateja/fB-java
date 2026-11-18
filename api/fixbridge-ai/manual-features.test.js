@@ -140,3 +140,25 @@ test('website run: "cannot diagnose / no details" asks the homeowner instead of 
   assert.equal(evaluateDiySafety({ summary: 'Compressor has failed and must be replaced.', safe_diy_allowed: false, confidence: 0.9 }, { description: 'AC compressor is dead', serviceCategory: 'hvac_and_heating_cooling' }).diy_risk_level, 'red');
   assert.equal(evaluateDiySafety({ summary: 'Cannot be diagnosed without more details.', safe_diy_allowed: false, confidence: 0.3 }, { description: 'I smell gas, not sure what it is', serviceCategory: 'other' }).diy_risk_level, 'red');
 });
+
+test('bug reports: no model/serial label request for a sink drain; still asked for an appliance', async () => {
+  const { evaluateAssessmentEvidence } = await import('./pipeline/orchestrator.js');
+  const sink = evaluateAssessmentEvidence({ category: 'plumbing', summary: 'Slow bathroom sink drain.', confidence: 0.4,
+    photo_assessment: { usable_photo_count: 1, evidence_sufficient: false, photo_requests: ['Photo of the P-trap', 'Photo of the model/serial label'] } }, { imageCount: 1 });
+  assert.ok(!sink.photo_requests.some((r) => /model|serial/i.test(r)), JSON.stringify(sink.photo_requests));
+  const fallback = evaluateAssessmentEvidence({ category: 'plumbing', summary: 'Slow drain.', confidence: 0.4 }, { imageCount: 1 });
+  assert.ok(!fallback.photo_requests.some((r) => /model|serial/i.test(r)));
+  const dishwasher = evaluateAssessmentEvidence({ category: 'appliances', summary: 'Dishwasher shows an error code.', confidence: 0.4 }, { imageCount: 1 });
+  assert.ok(dishwasher.photo_requests.some((r) => /model\/serial label/i.test(r)));
+});
+
+test('bug reports: every drain-clog DIY plan starts with the drain-cleaner check', () => {
+  const r = evaluateDiySafety({ category: 'plumbing', summary: 'Slow bathroom sink drain.',
+    diy_guide_steps: [{ title: 'Plunge', instruction: 'Use a cup plunger.' }] },
+  { description: 'My bathroom sink is draining very slowly', serviceCategory: 'plumbing' });
+  assert.match(r.immediate_safety_steps[0], /drain cleaner/i);
+  assert.match(r.stop_conditions[0], /drain cleaner/i);
+  const faucet = evaluateDiySafety({ category: 'plumbing', summary: 'Faucet drips.', diy_guide_steps: [{ title: 'Shut valves', instruction: 'Close both valves.' }] },
+    { description: 'Kitchen faucet drips', serviceCategory: 'plumbing' });
+  assert.ok(!(faucet.immediate_safety_steps || []).some((s) => /drain cleaner/i.test(s)));
+});
