@@ -7,7 +7,28 @@
 import { filterEligibleContractors, rankEligibleContractors } from '../../contractor-matching.js';
 import { getServicePolicy } from '../policies/servicePolicies.js';
 
-export async function matchContractorsForAssessment(pool, { category = '', zip = '', cityStateZip = '', limit = 5 } = {}) {
+/**
+ * Words a contractor's registered trade must contain to take a job that legally needs that trade.
+ * A gas leak must reach a gas-qualified professional, not "any appliance repairer" (QA bug 005).
+ */
+export const LICENSED_TRADE_TERMS = {
+  licensed_gas_technician: ['gas'],
+  electrician: ['electr'],
+  hvac_tech: ['hvac', 'heat', 'cool', 'refriger', 'furnace', 'air condition'],
+  garage_door_technician: ['garage'],
+  roofer: ['roof'],
+  structural_contractor: ['structur', 'foundation', 'general contractor'],
+  abatement_specialist: ['abatement', 'asbestos', 'lead', 'mold', 'remediat'],
+  licensed_plumber: ['plumb'],
+};
+export function contractorHasTrade(contractorTrade, requiredTrade) {
+  const terms = LICENSED_TRADE_TERMS[requiredTrade];
+  if (!terms) return true;
+  const t = String(contractorTrade || '').toLowerCase();
+  return terms.some((term) => t.includes(term));
+}
+
+export async function matchContractorsForAssessment(pool, { category = '', zip = '', cityStateZip = '', limit = 5, requiredTrade = null } = {}) {
   if (!pool) return [];
   try {
     const { rows } = await pool.query(
@@ -17,12 +38,15 @@ export async function matchContractorsForAssessment(pool, { category = '', zip =
           AND COALESCE(is_blocked, false) = false
         LIMIT 200`
     );
+    const licensed = Boolean(requiredTrade && LICENSED_TRADE_TERMS[requiredTrade]);
     const job = {
-      category: category || 'Other',
+      // A licensed trade decides the match on its own: a "Gas fitter" is not filed under Appliances.
+      category: licensed ? 'Other' : (category || 'Other'),
       zip: zip || null,
       city_state_zip: cityStateZip || zip || '',
     };
-    const eligible = filterEligibleContractors(rows, job, { requireCompliance: true });
+    const eligible = filterEligibleContractors(rows, job, { requireCompliance: true })
+      .filter((c) => !licensed || contractorHasTrade(c.trade, requiredTrade));
     const ranked = rankEligibleContractors(eligible, job);
     return ranked.slice(0, Math.max(1, Math.min(10, Number(limit) || 5))).map(({ contractor, score }) => ({
       id: Number(contractor.id),
@@ -109,16 +133,19 @@ export async function buildModeBProfessionalBrief(pool, {
   const policy = getServicePolicy(assessment?.category || job?.category || '');
   const low = pricing?.customer_retail_estimate_low ?? null;
   const high = pricing?.customer_retail_estimate_high ?? null;
+  const trade = briefTrade(assessment, policy);
   const matched = await matchContractorsForAssessment(pool, {
     category: policy.name || assessment?.category || job?.category || '',
     zip: zip || job?.zip || '',
     cityStateZip: cityStateZip || job?.city_state_zip || '',
+    requiredTrade: trade,
   });
+  const tradeLabel = String(trade || 'professional').replace(/_/g, ' ');
 
   return {
     professional_required: true,
     job_brief: {
-      trade: briefTrade(assessment, policy),
+      trade,
       service_group: policy.specialist?.label || null,
       scope_summary: briefScope(assessment, job),
       urgency: briefUrgency(assessment),
@@ -143,7 +170,7 @@ export async function buildModeBProfessionalBrief(pool, {
     matched_contractors: matched,
     no_matched_contractors_note: matched.length
       ? null
-      : 'No dispatch-eligible contractors are currently matched to this ZIP/trade; FixBridge dispatch ops will assign an approved specialist.',
+      : `No ${tradeLabel} is matched in this area yet. Nobody has been dispatched; FixBridge will assign an approved ${tradeLabel} when you book.`,
   };
 }
 

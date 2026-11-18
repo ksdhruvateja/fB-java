@@ -195,3 +195,20 @@ test('Bug 004: the request title follows the corrected category; a gas hazard is
   assert.equal(retitledForCategory('Bathroom · Plumbing', 'plumbing', {}), null);
   assert.equal(retitledForCategory('Kitchen sink pipe leaking water', 'plumbing', {}), null, 'a title the homeowner typed is kept');
 });
+
+test('Bug 005: a gas emergency matches only gas-qualified contractors; none → an honest note naming the trade', async () => {
+  const { buildModeBProfessionalBrief } = await import('./pipeline/proMatcher.js');
+  const contractor = (id, trade) => ({ id, role: 'contractor', name: `Pro ${id}`, company_name: null, trade, compliance_status: 'approved',
+    service_zips: ['78701'], dispatch_eligible: true, is_blocked: false });
+  const poolWith = (rows) => ({ query: async () => ({ rows }) });
+  const gas = { category: 'appliances', recommended_trade: 'licensed_plumber', output_mode: 'emergency',
+    diy_safety: { decision: 'emergency', hazards: ['GAS', 'EMERGENCY'], reason_codes: ['GAS'], factors: [] } };
+  const brief = await buildModeBProfessionalBrief(poolWith([contractor(1, 'Appliance Repair'), contractor(2, 'Licensed Gas Fitter'), contractor(3, 'Plumbing')]),
+    { assessment: gas, zip: '78701' });
+  assert.equal(brief.job_brief.trade, 'licensed_gas_technician');
+  assert.deepEqual(brief.matched_contractors.map((c) => c.id), [2], 'only the gas fitter');
+  const none = await buildModeBProfessionalBrief(poolWith([contractor(1, 'Appliance Repair')]), { assessment: gas, zip: '78701' });
+  assert.deepEqual(none.matched_contractors, []);
+  assert.match(none.no_matched_contractors_note, /licensed gas technician/);
+  assert.match(none.no_matched_contractors_note, /Nobody has been dispatched/);
+});
