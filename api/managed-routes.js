@@ -1460,6 +1460,8 @@ async function runManagedJobAssessment(pool, job, viewer) {
       ]
     ), { table: 'pending_service_requests', recordId, outputMode: assessment.output_mode });
 
+    await retitleForAssessedCategory(pool, 'pending_service_requests', recordId, assessment.category, assessment);
+
     console.log('[assessment] pending request saved', {
       pendingServiceRequestId: recordId,
       durationMs: Date.now() - t0,
@@ -1504,9 +1506,11 @@ async function runManagedJobAssessment(pool, job, viewer) {
     [
       JSON.stringify(assessment),
       JSON.stringify(pricing),
-      pricing.show_price,
-      pricing.customer_retail_estimate_low,
-      pricing.customer_retail_estimate_high,
+      // Emergency (gas, fire, CO...): no price anywhere — there is no diagnosis yet, and a dollar
+      // range beside "leave the house" reads like a confirmed repair quote (QA bug 003/004).
+      isEmergencyAssessment(assessment) ? false : pricing.show_price,
+      isEmergencyAssessment(assessment) ? null : pricing.customer_retail_estimate_low,
+      isEmergencyAssessment(assessment) ? null : pricing.customer_retail_estimate_high,
       pricing.estimated_contractor_net_low,
       pricing.estimated_contractor_net_high,
       assessment.category || null,
@@ -1523,6 +1527,8 @@ async function runManagedJobAssessment(pool, job, viewer) {
       recordId,
     ]
   ), { table: 'managed_jobs', recordId, outputMode: assessment.output_mode });
+
+  await retitleForAssessedCategory(pool, 'managed_jobs', recordId, assessment.category, assessment);
 
   console.log('[assessment] saved', {
     jobId: recordId,
@@ -1603,6 +1609,43 @@ async function runManagedJobAssessment(pool, job, viewer) {
 
 /** Background/local worker entry — runs full assessment and updates record status. */
 /** One LangSmith run per repair request; every phase below nests inside it. */
+function isEmergencyAssessment(assessment) {
+  return assessment?.output_mode === 'emergency' || assessment?.diy_safety?.decision === 'emergency';
+}
+
+/** Website title labels ("<room> · <service>"), keyed by the assessment's category. */
+const TITLE_SERVICE_LABELS = [
+  [/^appliance/, 'Appliance'], [/^electric|lighting|smart_home/, 'Electrical'], [/^plumb|water_damage|bathroom/, 'Plumbing'],
+  [/^hvac|heating|cooling/, 'HVAC'], [/^roof|gutter/, 'Roofing'], [/^pest/, 'Pest'], [/^clean/, 'Cleaning'],
+  [/^landscap|snow/, 'Landscaping & Outdoor'], [/^carpent|handyman|door|lock|drywall|floor|paint|window|kitchen|fence|garage|siding|concrete/, 'Handyman'],
+];
+export function titleServiceLabel(category) {
+  const key = String(category || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return TITLE_SERVICE_LABELS.find(([re]) => re.test(key))?.[1] || null;
+}
+export function retitledForCategory(title, category, assessment = null) {
+  const codes = [...(assessment?.diy_safety?.hazards || []), ...(assessment?.diy_risk_reason_codes || [])].map(String);
+  const label = codes.includes('GAS') ? 'Gas Appliance' : titleServiceLabel(category);
+  const t = String(title || '');
+  if (!label || !t.includes(' · ')) return null;
+  const next = t.replace(/ · [^·]*$/, ` · ${label}`);
+  return next === t ? null : next;
+}
+/**
+ * The assessment may correct the category (a stove gas leak filed as "Electrical" → appliances);
+ * the "<room> · <service>" title must follow, or the request kept saying "Other · Electrical"
+ * while the brief, booking and matching used the corrected service (QA bug 003/004).
+ */
+async function retitleForAssessedCategory(pool, table, id, category, assessment = null) {
+  try {
+    const { rows } = await pool.query(`SELECT title FROM ${table} WHERE id=$1`, [id]);
+    const next = retitledForCategory(rows[0]?.title, category, assessment);
+    if (next) await pool.query(`UPDATE ${table} SET title=$1, updated_at=NOW() WHERE id=$2`, [next, id]);
+  } catch (e) {
+    console.warn('[assessment] title not updated for corrected category', e?.message || e);
+  }
+}
+
 export async function processManagedJobAssessmentTask(pool, payload = {}) {
   const isPending = payload.recordType === 'pending_service_request';
   const recordId = Number(isPending ? payload.pendingServiceRequestId : payload.jobId);

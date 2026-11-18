@@ -187,3 +187,11 @@ test('Bug 003: misspelled danger words are caught by the instant check before th
   }
   assert.equal(preScreenHazard({ category: 'landscaping', description: 'The grass is long and needs mowing' }).level, 'green');
 });
+
+test('Bug 004: the request title follows the corrected category; a gas hazard is titled Gas Appliance', async () => {
+  const { retitledForCategory } = await import('../managed-routes.js');
+  assert.equal(retitledForCategory('Other · Electrical', 'appliances', { diy_safety: { hazards: ['GAS', 'EMERGENCY'] } }), 'Other · Gas Appliance');
+  assert.equal(retitledForCategory('Kitchen · Electrical', 'appliances', {}), 'Kitchen · Appliance');
+  assert.equal(retitledForCategory('Bathroom · Plumbing', 'plumbing', {}), null);
+  assert.equal(retitledForCategory('Kitchen sink pipe leaking water', 'plumbing', {}), null, 'a title the homeowner typed is kept');
+});
