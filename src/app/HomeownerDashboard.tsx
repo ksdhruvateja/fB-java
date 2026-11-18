@@ -1686,7 +1686,16 @@ export default function HomeownerDashboard({
         return;
       }
 
-      const assessed = await assessPendingServiceRequest(id);
+      // Reopening a saved request: send the AI consent the homeowner already gave this session.
+      // Without it the server refuses (AI_ASSESSMENT_ACK_REQUIRED) and the page fell back to the
+      // hire-a-professional view. No consent yet → ask for it, then run this again.
+      const assessed = await assessPendingServiceRequest(id, {
+        aiAssessmentConsent: hasStoredAiAck() ? prepareAiConsent() : undefined,
+      });
+      if (!assessed.ok && assessed.code === "AI_ASSESSMENT_ACK_REQUIRED") {
+        requestAiAssessment(() => reopenPendingServiceRequest(id));
+        return;
+      }
       if (!assessed.ok && assessed.code === "HOMECARE_PLAN_REQUIRED") {
         // Fixera AI is a HomeCare Pro feature: continue with professional booking instead.
         await openPendingHireRequest(id, request);
@@ -2987,7 +2996,8 @@ export default function HomeownerDashboard({
               force,
               aiAssessmentConsent:
                 (aiAssessmentConsentRef.current as any) ??
-                undefined,
+                // Retry ("Try again"): the per-run consent was cleared; reuse this session's acknowledgment.
+                (hasStoredAiAck() ? prepareAiConsent() : undefined),
               onPreScreen: setInstantHazard,
             }
           );
@@ -3057,7 +3067,7 @@ export default function HomeownerDashboard({
           force,
           aiAssessmentConsent:
             (aiAssessmentConsentRef.current as any) ??
-            undefined,
+            (hasStoredAiAck() ? prepareAiConsent() : undefined),
           onPreScreen: setInstantHazard,
         }
       );
