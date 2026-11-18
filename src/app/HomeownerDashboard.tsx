@@ -134,7 +134,7 @@ import { DiyPartsCostCard, DiySafetyRationaleCard, FollowUpMaintenanceCard } fro
 import { ConfirmQuestionsCard, MorePhotosModal, RecommendedFixPanel, fixeraQuestions, type PlanAssessment } from "./diy/AssessmentPlan";
 import { RecallWarrantyCard } from "./diy/RecallWarrantyCard";
 import DiyGuidedSafetyBar from "./DiyGuidedSafetyBar";
-import { AssessmentHazardBanner, InstantHazardBanner, ProBriefCard } from "./diy/FixeraSafetyAlerts";
+import { AssessmentHazardBanner, FixeraFindingsCard, InstantHazardBanner, ProBriefCard } from "./diy/FixeraSafetyAlerts";
 import type { PreScreenResult } from "./managedJobs";
 import DiyStopProfessionalBar from "./DiyStopProfessionalBar";
 import DiySafetyFeedback from "./DiySafetyFeedback";
@@ -1697,9 +1697,10 @@ export default function HomeownerDashboard({
         return;
       }
       if (!assessed.ok && assessed.code === "HOMECARE_PLAN_REQUIRED") {
-        // Fixera AI is a HomeCare Pro feature: continue with professional booking instead.
-        await openPendingHireRequest(id, request);
-        setError(assessed.message || "Fixera AI assessment is included with HomeCare Pro. You can still hire a professional for this request.");
+        setPendingServiceRequestId(id);
+        setPendingAssessment(null);
+        setUpgradePromptOpen(true);
+        setError(assessed.message || "Fixera AI assessment is included with HomeCare Pro.");
         return;
       }
       if (!assessed.ok || !assessed.pendingServiceRequest) {
@@ -3189,8 +3190,7 @@ export default function HomeownerDashboard({
 
   function requestAiAssessment(run?: () => Promise<void>) {
     // Without HomeCare Pro, offer the upgrade instead of starting (or creating) anything.
-    // If the plan has not loaded yet, the server still refuses non-members.
-    if (user.homeCareSubscription != null && !hasHomeCarePro) {
+    if (!hasHomeCarePro) {
       setUpgradePromptOpen(true);
       return;
     }
@@ -3467,6 +3467,12 @@ export default function HomeownerDashboard({
         console.log("[Fixera] Pending Fixera assessment RESULT:", assessed);
 
         if (!assessed.ok) {
+          if (assessed.code === "HOMECARE_PLAN_REQUIRED") {
+            setPendingServiceRequestId(pendingId);
+            setPendingAssessment(null);
+            setUpgradePromptOpen(true);
+            return;
+          }
           setAssessmentMsg(normalizeAssessmentMessage(assessed.message));
           setPendingAssessment(null);
           return;
@@ -4711,11 +4717,18 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                           <>
                             <div className="fixera-card p-4">
                               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--fixbridge-orange)]">Here&apos;s what Fixera found</p>
-                              <p className="mt-1 text-lg font-semibold">{activeJob.title || activeJob.aiAssessment?.summary || "Your repair assessment"}</p>
+                              <p className="mt-1 text-lg font-semibold">
+                                {isRedResult
+                                  ? (activeJob.aiAssessment?.output_mode === "emergency" ? "This needs urgent professional help" : "This repair needs a professional")
+                                  : activeJob.title || activeJob.aiAssessment?.summary || "Your repair assessment"}
+                              </p>
                               <p className="mt-1 text-sm text-[var(--fixbridge-muted-text)]">
                                 Using Fixera repair intelligence. Similar scenarios are compared for guidance. Learning improvements use validated outcomes, not automatic retraining on this photo.
                               </p>
                             </div>
+                            {/* RED: show what Fixera found first, so the homeowner understands the result
+                                before any booking option (a RED result is advice, not an automatic booking). */}
+                            {isRedResult ? <FixeraFindingsCard assessment={activeJob.aiAssessment} /> : null}
                             {/* RED safety alert + Mode B brief: visible on every tab and plan (never paywalled). */}
                             <AssessmentHazardBanner assessment={activeJob.aiAssessment} />
                             {activeJob.aiAssessment && activeJob.aiAssessment.assessment_stage !== "needs_more_info" ? (
@@ -4821,7 +4834,12 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                             {assessmentMode === "expert" || isRedResult ? (
                               <div className="space-y-4">
                                 {isRedResult ? (
-                                  <h3 className="text-base font-semibold">Next step: book a licensed professional</h3>
+                                  <div>
+                                    <h3 className="text-base font-semibold">Your options</h3>
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                      Read what Fixera found above. When you are ready, you can book a licensed professional here — nothing is booked until you choose to.
+                                    </p>
+                                  </div>
                                 ) : null}
                                 {activeJob ? (
                                   <ServiceTrackingCard

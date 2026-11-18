@@ -20,13 +20,15 @@ const env = (k) => String(process.env[k] || '').trim();
 
 export function isVertexMode() {
   return ['1', 'true', 'yes'].includes(env('GOOGLE_GENAI_USE_VERTEXAI').toLowerCase())
-    || env('GEMINI_BACKEND').toLowerCase() === 'vertex';
+    || env('GEMINI_BACKEND').toLowerCase() === 'vertex'
+    || Boolean(env('GOOGLE_SERVICE_ACCOUNT_JSON') && !env('GOOGLE_SERVICE_ACCOUNT_JSON').includes('<full'))
+    || Boolean(env('client_email') && env('private_key'));
 }
 
 /** VERTEX_PROJECT_ID wins so a machine-wide GOOGLE_CLOUD_PROJECT (set by other Google tools,
  *  which `node --env-file` will not override) cannot redirect Fixera to the wrong project. */
 export function getVertexProject() {
-  return env('VERTEX_PROJECT_ID') || env('GOOGLE_CLOUD_PROJECT') || env('GCP_PROJECT_ID');
+  return env('VERTEX_PROJECT_ID') || env('GOOGLE_CLOUD_PROJECT') || env('GCP_PROJECT_ID') || env('project_id');
 }
 
 export function getVertexLocation() {
@@ -36,10 +38,27 @@ export function getVertexLocation() {
 function loadServiceAccount() {
   if (cachedServiceAccount !== undefined) return cachedServiceAccount;
   cachedServiceAccount = null;
+
+  // Direct environment variables (when pasted as top-level keys in cloud dashboards)
+  if (env('client_email') && env('private_key')) {
+    let pk = env('private_key');
+    if (pk.includes('\\n')) pk = pk.replace(/\\n/g, '\n');
+    cachedServiceAccount = {
+      type: env('type') || 'service_account',
+      project_id: env('project_id') || getVertexProject(),
+      private_key_id: env('private_key_id') || undefined,
+      private_key: pk,
+      client_email: env('client_email'),
+      client_id: env('client_id') || undefined,
+      token_uri: env('token_uri') || 'https://oauth2.googleapis.com/token',
+    };
+    return cachedServiceAccount;
+  }
+
   try {
     const inline = env('GOOGLE_SERVICE_ACCOUNT_JSON');
     const raw = inline || (env('GOOGLE_APPLICATION_CREDENTIALS') ? readFileSync(env('GOOGLE_APPLICATION_CREDENTIALS'), 'utf8') : '');
-    if (raw) {
+    if (raw && !raw.includes('<full')) {
       let text = raw.trim();
       if (text.startsWith('"') && text.endsWith('"')) {
         try { text = JSON.parse(text); } catch {}

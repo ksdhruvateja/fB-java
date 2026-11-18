@@ -38,7 +38,7 @@ export function HazardAlert({
           <p className="mt-1 leading-relaxed">
             {emergency
               ? copy.body
-              : "Do not attempt this repair yourself. Follow the safety steps below while we prepare a professional request."}
+              : "Do not attempt this repair yourself. Follow the safety steps below, then choose how you want to get it fixed."}
           </p>
           {list(reasons).length ? (
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
@@ -81,6 +81,44 @@ export function InstantHazardBanner({ preScreen }: { preScreen: PreScreenResult 
       doNot={preScreen.doNotAttempt}
       pending
     />
+  );
+}
+
+/**
+ * What Fixera found, in plain words — shown BEFORE any booking option so the homeowner can
+ * understand the result and decide what to do (a RED result is advice, not an automatic booking).
+ */
+export function FixeraFindingsCard({ assessment }: { assessment: StructuredAssessment | null | undefined }) {
+  if (!assessment) return null;
+  const a = assessment as StructuredAssessment & {
+    visual_findings?: unknown; observed_evidence?: unknown; likely_causes?: unknown; diy_risk_reasons?: unknown;
+  };
+  const sees = [...list(a.visual_findings), ...list(a.observed_evidence)].filter((v, i, all) => all.indexOf(v) === i).slice(0, 5);
+  const causes = list(a.likely_causes).slice(0, 4);
+  const why = list(a.diy_risk_reasons ?? a.diy_safety?.reasons).slice(0, 4);
+  if (!a.summary && !sees.length && !causes.length && !why.length) return null;
+  return (
+    <section aria-label="What Fixera found" className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
+      {a.summary ? <p className="text-base font-medium leading-relaxed">{a.summary}</p> : null}
+      {sees.length ? (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What Fixera sees</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{sees.map((s) => <li key={s}>{s}</li>)}</ul>
+        </div>
+      ) : null}
+      {causes.length ? (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What may be causing it</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{causes.map((s) => <li key={s}>{s}</li>)}</ul>
+        </div>
+      ) : null}
+      {why.length && assessment.diy_risk_level === "red" ? (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Why this is not a DIY repair</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{why.map((s) => <li key={s}>{s}</li>)}</ul>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
