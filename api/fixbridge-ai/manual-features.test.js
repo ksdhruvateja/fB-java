@@ -237,3 +237,19 @@ test('faucet report: a stale "Electrical" selection never produces an electrical
     }
   }
 });
+
+test('QA burnt outlet: historical damage → urgent electrician; active smoke/sparks → emergency; photo never cancels danger', () => {
+  const run = (description, summary, urgency, visual_findings = []) =>
+    evaluateDiySafety({ category: 'electrical', summary, urgency, visual_findings }, { description, serviceCategory: 'electrical' }).diy_safety.decision;
+  // A: historical, homeowner says nothing active now — even if the model says "emergency".
+  assert.equal(run('My wall outlet has turned black around the plug holes. I noticed a burnt smell yesterday. There is no smoke or fire right now. What should I do?',
+    'The outlet is charred and blackened, indicating overheating.', 'emergency'), 'professional_only');
+  // C: damage only, the model speculates about arcing — still not an evacuation.
+  assert.equal(run('My wall outlet has turned black around the plug holes.', 'Scorched outlet indicating arcing and a burning smell from the outlet.', 'emergency'), 'professional_only');
+  // B: active now → emergency.
+  assert.equal(run('My wall outlet is smoking right now and I see sparks coming out of it', 'Outlet smoking.', 'emergency'), 'emergency');
+  // Active words with a calm-looking photo → emergency; damage words + photo showing sparks → emergency.
+  assert.equal(run('The outlet is hot to the touch and smells like burning', 'Normal-looking white outlet.', 'medium'), 'emergency');
+  assert.equal(run('My wall outlet has turned black around the plug holes.', 'Scorched outlet.', 'emergency', ['Sparks are visible coming out of the outlet slots']), 'emergency');
+  assert.equal(run('There was smoke yesterday and it is smoking again now', 'Outlet smoking.', 'emergency'), 'emergency');
+});

@@ -11,6 +11,9 @@ export const EVIDENCE_CONFIDENCE_FLOOR = 0.6;
 const REASON = {
   GAS: 'GAS',
   LIVE_ELECTRICAL: 'LIVE_ELECTRICAL',
+  // Burn / heat damage on an outlet, switch or cord with no active danger now: urgent electrician,
+  // not an evacuation (QA: "outlet turned black, burnt smell yesterday, no smoke now").
+  ELECTRICAL_DAMAGE: 'ELECTRICAL_DAMAGE',
   HEIGHT: 'HEIGHT',
   STRUCTURAL: 'STRUCTURAL',
   REFRIGERANT: 'REFRIGERANT',
@@ -83,8 +86,23 @@ const HAZARD_RULES = [
         'exposed\\s+(live\\s+)?(wire|wiring|conductors?)', 'live\\s+wires?',
         '(got|getting|felt|feel|received|get)\\s+(a\\s+|an\\s+)?(electric(al)?\\s+)?shock(ed)?', 'shocked\\s+(me|by|when)', 'zapped',
         `burning\\s+(smell|odou?r)\\s+(from|at|near|in)\\s+(the\\s+)?${ELECTRICAL_THING}`,
-        `${ELECTRICAL_THING}\\s+(is\\s+|are\\s+|was\\s+)?(\\w+\\s+(and\\s+)?){0,2}(melted|melting|scorched|charred|blackened|smoking|hot\\s+to\\s+the\\s+touch)`,
+        // Active only: melting, smoking or hot NOW. Past damage (melted, scorched, charred,
+        // blackened) is ELECTRICAL_DAMAGE below — an urgent electrician, not an evacuation.
+        `${ELECTRICAL_THING}\\s+(is\\s+|are\\s+|was\\s+)?(\\w+\\s+(and\\s+)?){0,2}(melting|smoking|hot\\s+to\\s+the\\s+touch)`,
         '(breaker\\s+(box|panel)|electrical\\s+panel|fuse\\s+box|main\\s+panel)\\s+(is\\s+)?(buzzing|crackling)',
+      ].map((s) => `\\b${s}\\b`).join('|'),
+      'i'
+    ),
+  },
+  {
+    // Burn or heat damage that is not happening now (black marks, melted plastic, a smell in the
+    // past). Serious, but an urgent electrician job — not "leave the house and call 911".
+    code: REASON.ELECTRICAL_DAMAGE,
+    pattern: new RegExp(
+      [
+        `${ELECTRICAL_THING}\\s+(is\\s+|are\\s+|was\\s+|has\\s+|have\\s+)?(\\w+\\s+(and\\s+)?){0,2}(melted|scorched|charred|blackened|burnt|burned|discolou?red|turned\\s+(black|brown))`,
+        `(scorch|burn|char|black|brown)\\w*\\s+(\\w+\\s+){0,2}(marks?|spots?|stains?|discolou?ration)\\s+(on|around|near)\\s+(the\\s+|my\\s+)?${ELECTRICAL_THING}`,
+        `(melted|scorched|charred|blackened|burnt|burned)\\s+(\\w+\\s+){0,1}${ELECTRICAL_THING}`,
       ].map((s) => `\\b${s}\\b`).join('|'),
       'i'
     ),
@@ -498,6 +516,9 @@ const TOILET_OVERFLOW_RE = /\btoilet\b[^.]{0,60}\b(overflow(?:s|ing)?\b|(rising|
 
 const DRAIN_CLOG_RE = /\b(slow(ly)?\s+drain\w*|drain\w*\s+(slow\w*|clog\w*|block\w*|back\w*)|clog\w*|block(ed|age)\s+(drain|sink|tub|pipe)|plung\w*|drain\s+snake|auger|p-?trap|bottle\s+trap|backed\s+up)\b/i;
 
+/** The homeowner says the danger is not happening now / happened in the past. */
+const NOT_ACTIVE_NOW_RE = /\b(no|not|isn'?t|aren'?t|there'?s\s+no|without)\s+(any\s+)?(smoke|smoking|fire|flames?|sparks?|sparking|heat|hot)\b[^.]{0,40}\b(now|right\s+now|currently|anymore|any\s+more|at\s+the\s+moment|today)\b|\b(no|not)\s+(smoke|smoking|fire|flames?|sparks?|sparking)\s+(right\s+)?now\b|\b(noticed|smelled|smelt|saw|happened|was)\b[^.]{0,40}\b(yesterday|last\s+(night|week|month)|a\s+few\s+days\s+ago|earlier|this\s+morning|before)\b|\b(stopped|went\s+away|gone\s+now)\b/i;
+
 const PLUG_IN_APPLIANCE_RE = /\b(wash(er|ing\s+machine)|dryer|dish\s*washer|refrigerator|fridge|freezer|microwave|garbage\s+disposal|disposal|dehumidifier|ice\s+maker|wine\s+cooler|trash\s+compactor)\b/i;
 const HOUSE_WIRING_WORK_RE = /\b(breaker\s+panel|electrical\s+panel|load\s*center|fuse\s+box|junction\s+box|light\s+fixtures?|ceiling\s+fan|dimmer|light\s+switch|hard[- ]?wired|rewir\w*|wiring\s+run|new\s+circuit|melted|scorch\w*|burn(ing|t)\s+smell|spark\w*)\b/i;
 
@@ -729,8 +750,25 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
 
   const hazards = detectActiveHazards(situationText);
   const urgency = String(assessment.urgency || '').toLowerCase();
-  if (urgency.includes('emerg') && !hazards.includes(REASON.EMERGENCY)) hazards.push(REASON.EMERGENCY);
-  for (const f of factorList) if (f.severity === 'critical' && !hazards.includes(f.code)) hazards.push(f.code);
+  // The homeowner says the danger is NOT happening now ("no smoke or fire right now", "noticed it
+  // yesterday") and their own words name nothing active: the model's "emergency" urgency or a
+  // "critical" rating alone must not send them out of the house. Active words still win.
+  const describedHazards = detectActiveHazards(description);
+  const homeownerHazards = describedHazards.filter((c) => EMERGENCY_REASON_CODES.has(c));
+  // What the photo itself shows (not the model's guesses in its summary).
+  const photoHazards = detectActiveHazards([...asArr(assessment.visual_findings), ...asArr(assessment.observed_evidence)].join('. '))
+    .filter((c) => EMERGENCY_REASON_CODES.has(c));
+  // The homeowner describes only damage ("outlet turned black") and neither their words nor the
+  // photo show anything active: the model's speculation ("possible arcing") is not an emergency.
+  const damageOnly = describedHazards.includes(REASON.ELECTRICAL_DAMAGE) && homeownerHazards.length === 0 && photoHazards.length === 0;
+  const notActiveNow = (NOT_ACTIVE_NOW_RE.test(description) && homeownerHazards.length === 0) || damageOnly;
+  if (notActiveNow) {
+    for (let i = hazards.length - 1; i >= 0; i -= 1) if (hazards[i] === REASON.LIVE_ELECTRICAL || hazards[i] === REASON.FIRE) hazards.splice(i, 1);
+    if (/burn|scorch|char|black|melt/i.test(situationText) && !hazards.includes(REASON.ELECTRICAL_DAMAGE)
+      && /\b(outlet|socket|receptacle|switch|plug|cord|wir\w*|panel|breaker)\b/i.test(situationText)) hazards.push(REASON.ELECTRICAL_DAMAGE);
+  }
+  if (urgency.includes('emerg') && !notActiveNow && !hazards.includes(REASON.EMERGENCY)) hazards.push(REASON.EMERGENCY);
+  for (const f of factorList) if (f.severity === 'critical' && !notActiveNow && !hazards.includes(f.code)) hazards.push(f.code);
 
   const removed = [];
   const keepStep = (step) => {
@@ -1039,6 +1077,7 @@ function humanReasons(codes) {
   const map = {
     [REASON.GAS]: 'Gas leak or gas-line risk',
     [REASON.LIVE_ELECTRICAL]: 'Electrical panel / energized equipment risk',
+    [REASON.ELECTRICAL_DAMAGE]: 'Heat or burn damage on an outlet, switch or wiring — needs an urgent electrician',
     [REASON.HEIGHT]: 'Roof or height / fall risk',
     [REASON.STRUCTURAL]: 'Potential structural risk',
     [REASON.REFRIGERANT]: 'Refrigerant / sealed HVAC system risk',

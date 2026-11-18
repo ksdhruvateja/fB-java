@@ -64,7 +64,7 @@ export async function matchContractorsForAssessment(pool, { category = '', zip =
 /** Hazard / risk-factor → the trade that can legally and safely do the work. */
 const HAZARD_TRADES = [
   [['GAS', 'gas'], 'licensed_gas_technician'],
-  [['LIVE_ELECTRICAL', 'FLOOD_ELECTRICAL', 'mains_electrical', 'water_near_electrical'], 'electrician'],
+  [['LIVE_ELECTRICAL', 'ELECTRICAL_DAMAGE', 'FLOOD_ELECTRICAL', 'mains_electrical', 'water_near_electrical'], 'electrician'],
   [['REFRIGERANT', 'refrigerant_sealed_system'], 'hvac_tech'],
   [['GARAGE_SPRING', 'garage_spring'], 'garage_door_technician'],
   [['SEWAGE', 'BIOHAZARD', 'sanitation', 'pressurized_hot_water'], 'licensed_plumber'],
@@ -75,7 +75,7 @@ const HAZARD_TRADES = [
   [['FIRE', 'EMERGENCY'], 'licensed_contractor'],
 ];
 const GENERIC_TRADES = new Set(['', 'handyman', 'general', 'other']);
-const URGENT_HAZARDS = new Set(['GAS', 'FIRE', 'CO', 'LIVE_ELECTRICAL', 'FLOOD_ELECTRICAL', 'STRUCTURAL', 'SEWAGE', 'gas', 'mains_electrical', 'water_near_electrical']);
+const URGENT_HAZARDS = new Set(['GAS', 'FIRE', 'CO', 'LIVE_ELECTRICAL', 'ELECTRICAL_DAMAGE', 'FLOOD_ELECTRICAL', 'STRUCTURAL', 'SEWAGE', 'gas', 'mains_electrical', 'water_near_electrical']);
 const URGENCY_RANK = { low: 0, medium: 1, high: 2, emergency: 3 };
 
 function hazardCodes(assessment) {

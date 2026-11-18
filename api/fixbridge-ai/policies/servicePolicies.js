@@ -428,6 +428,19 @@ export const HAZARD_SAFETY_GUIDE = {
       'Do not plug anything into the circuit or repeatedly reset a breaker that trips.',
     ],
   },
+  ELECTRICAL_DAMAGE: {
+    callEmergencyServices: false,
+    doNow: [
+      'Stop using the outlet or switch and anything plugged into it. Do not touch the damaged area.',
+      'If you can reach the breaker panel safely and know the circuit, switch that one circuit off. Do not open the panel.',
+      'Check from a distance: if it is hot, smoking, sparking or smells of burning right now, leave the home and call 911.',
+      'Book a licensed electrician urgently — burn marks mean a loose or overheating connection behind the cover.',
+    ],
+    doNot: [
+      'Do not remove the cover plate, touch the wires, or open the electrical panel.',
+      'Do not keep using the outlet, run an extension cord from it, or reset a breaker that keeps tripping.',
+    ],
+  },
   FLOOD_ELECTRICAL: {
     callEmergencyServices: true,
     doNow: [
