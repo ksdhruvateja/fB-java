@@ -292,3 +292,77 @@ test('QA burnt outlet: reworded duplicate findings are merged, different finding
     ['Visible burn marks around the outlet face', 'Melted plastic on the outlet'],
   );
 });
+
+test('QA round 3: open questions on the first answer → ask first (no steps); after answers the plan shows', async () => {
+  const { evaluateAssessmentEvidence, runEvidenceGate } = await import('./pipeline/orchestrator.js');
+  const a = { confidence: 0.9, photo_assessment: { evidence_sufficient: true, usable_photo_count: 1 }, questions_needed: ['What brand is the faucet?'] };
+  assert.equal(runEvidenceGate(a, { imageCount: 1, clarificationRound: 0 }).outcome, 'clarify');
+  const ev = evaluateAssessmentEvidence(a, { imageCount: 1 });
+  assert.deepEqual(ev.photo_requests, [], 'questions only: no generic photo requests');
+  assert.match(ev.message, /few questions/);
+  assert.equal(runEvidenceGate(a, { imageCount: 1, clarificationRound: 1 }).outcome, 'pass', 'after answers: plan, never a forced professional');
+  assert.equal(runEvidenceGate({ ...a, questions_needed: [] }, { imageCount: 1 }).outcome, 'pass');
+});
+
+test('QA round 3: a note-style repeat of a question is merged; leftover notes become full questions', async () => {
+  const { clarificationQuestions } = await import('./pipeline/orchestrator.js');
+  const q1 = 'Is the pooling water coming from the plastic thread connections, or from around the metal sink strainer at the top?';
+  const out = clarificationQuestions({ questions_needed: [q1], needs_confirmation: ['Exact location of the leak (strainer washer vs. slip-joint connection).', 'Whether the drip continues when the handle is fully closed'] }, {});
+  assert.deepEqual(out, [q1, 'Can you tell us whether the drip continues when the handle is fully closed?']);
+});
+
+test('QA round 3: CPSC recalls must match the product type — a Gerber toilet never shows Gerber knife recalls', async () => {
+  const { checkRecalls } = await import('../fixera/recall-warranty.js');
+  const fake = [
+    { Title: 'Gerber Legendary Blades Recalls Machetes Due to Laceration Hazard', Description: 'machete knife', Products: [{ Name: 'Gerber machete' }] },
+    { Title: 'Gerber Plumbing Fixtures Recalls Toilet Tanks', Description: 'The toilet tank can crack', Products: [{ Name: 'Gerber toilet' }] },
+  ];
+  const fetchImpl = async () => ({ ok: true, json: async () => fake });
+  const toilet = await checkRecalls({ brand: 'GerberT1', productText: 'Bathroom · Plumbing. Toilet keeps running' }, { fetchImpl });
+  assert.deepEqual(toilet.matches.map((m) => m.title), []); // brand string differs from recall text → nothing
+  const toilet2 = await checkRecalls({ brand: 'Gerber', productText: 'Bathroom · Plumbing. Toilet keeps running' }, { fetchImpl });
+  assert.deepEqual(toilet2.matches.map((m) => m.title), ['Gerber Plumbing Fixtures Recalls Toilet Tanks']);
+  const unknown = await checkRecalls({ brand: 'Gerber', productText: 'something is leaking' }, { fetchImpl: async () => ({ ok: true, json: async () => fake }) });
+  assert.equal(unknown.status, 'not_checked', 'product unknown → no brand-only matches');
+});
+
+test('QA round 3: garage door title is not Handyman', async () => {
+  const { retitledForCategory, titleServiceLabel } = await import('../managed-routes.js');
+  assert.equal(titleServiceLabel('garage_and_garage_doors'), 'Garage Door');
+  assert.equal(retitledForCategory('Garage · Handyman', 'garage_and_garage_doors', {}), 'Garage · Garage Door');
+  assert.equal(titleServiceLabel('carpentry'), 'Handyman');
+});
+
+test('QA round 3: under-sink PVC/supply-line photo gets no electrical warning; real wet outlets still escalate', async () => {
+  const { evaluateDiySafety } = await import('./safety/safetyEngine.js');
+  const base = { category: 'plumbing', summary: 'Water is pooling under the bathroom sink from the S-trap.', visual_findings: ['PVC drain pipes and S-trap', 'Braided supply lines', 'Chrome shut-off valve'], diy_steps: ['Hand-tighten the slip nuts at the outlet', 'Check the outlet for drips'], confidence: 0.8, safe_diy_allowed: true };
+  const codes = (r) => (r.diy_safety.factors || []).map((f) => f.code);
+  const clean = evaluateDiySafety(base, { description: 'water under my bathroom sink', serviceCategory: 'plumbing' });
+  assert.ok(!codes(clean).includes('mains_electrical') && !codes(clean).includes('water_near_electrical'));
+  const wet = evaluateDiySafety(base, { description: 'water under my bathroom sink is dripping onto the outlet', serviceCategory: 'plumbing' });
+  assert.ok(codes(wet).includes('water_near_electrical'));
+  assert.equal(wet.diy_safety.decision, 'professional_only');
+  const photo = evaluateDiySafety({ ...base, visual_findings: [...base.visual_findings, 'Water dripping onto an electrical receptacle behind the sink'] }, { description: 'leak under sink', serviceCategory: 'plumbing' });
+  assert.equal(photo.diy_safety.decision, 'professional_only');
+});
+
+test('QA round 3: a ceiling water leak goes to a plumber (electrician as a second check), real electrical faults to an electrician', async () => {
+  const { buildModeBProfessionalBrief } = await import('./pipeline/proMatcher.js');
+  const pool = { query: async () => ({ rows: [] }) };
+  const brief = async (a) => (await buildModeBProfessionalBrief(pool, { assessment: a })).job_brief;
+  const ceiling = await brief({ category: 'plumbing', recommended_trade: 'electrician', diy_safety: { hazards: [], factors: [{ code: 'water_near_electrical', severity: 'high' }] } });
+  assert.equal(ceiling.trade, 'licensed_plumber');
+  assert.deepEqual(ceiling.also_check_by, ['electrician']);
+  assert.equal((await brief({ category: 'bathroom', diy_safety: { hazards: ['LIVE_ELECTRICAL'] } })).trade, 'electrician');
+  assert.equal((await brief({ category: 'electrical', diy_safety: { hazards: ['ELECTRICAL_DAMAGE'] } })).trade, 'electrician');
+  assert.equal((await brief({ category: 'appliances', diy_safety: { hazards: ['GAS'] } })).trade, 'licensed_gas_technician');
+});
+
+test('QA round 3: room words win — a bathroom sink is never titled Kitchen; reworded red-box lines merge', async () => {
+  const { inferLocationFromDescription } = await import('../../src/app/serviceRequestFlow.ts');
+  assert.equal(inferLocationFromDescription('My bathroom sink is leaking under the vanity'), 'Bathroom');
+  assert.equal(inferLocationFromDescription('The sink drains slowly'), '');
+  assert.equal(inferLocationFromDescription('kitchen sink clogged'), 'Kitchen');
+  const { dedupeFindings } = await import('../../src/app/diy/findingsDedupe.ts');
+  assert.deepEqual(dedupeFindings(['High-tension garage door spring / cable risk', 'High-tension garage door springs & lift cables']), ['High-tension garage door springs & lift cables']);
+});

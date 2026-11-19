@@ -1617,7 +1617,11 @@ function isEmergencyAssessment(assessment) {
 const TITLE_SERVICE_LABELS = [
   [/^appliance/, 'Appliance'], [/^electric|lighting|smart_home/, 'Electrical'], [/^plumb|water_damage|bathroom/, 'Plumbing'],
   [/^hvac|heating|cooling/, 'HVAC'], [/^roof|gutter/, 'Roofing'], [/^pest/, 'Pest'], [/^clean/, 'Cleaning'],
-  [/^landscap|snow/, 'Landscaping & Outdoor'], [/^carpent|handyman|door|lock|drywall|floor|paint|window|kitchen|fence|garage|siding|concrete/, 'Handyman'],
+  [/^landscap|snow/, 'Landscaping & Outdoor'],
+  // Specialist trades get their own name: a snapped garage-door spring is not a handyman job (QA).
+  [/^garage/, 'Garage Door'], [/^fence/, 'Fences & Gates'], [/^siding/, 'Siding'], [/^concrete|driveway/, 'Concrete & Driveways'],
+  [/^locks?_|^locks?$/, 'Locks & Security'], [/^window/, 'Windows & Glass'],
+  [/^carpent|handyman|door|drywall|floor|paint|kitchen/, 'Handyman'],
 ];
 export function titleServiceLabel(category) {
   const key = String(category || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');

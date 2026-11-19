@@ -430,6 +430,9 @@ export function modelNeedsMoreInfo(assessment = {}) {
     || MISSING_INFO_RE.test([assessment.summary, assessment.diy_safety_rationale, assessment.recommended_fix?.why].filter(Boolean).join(' '));
 }
 
+/** Words that show a real electrical device or supply is involved (not a pipe "outlet"). */
+const ELECTRIC_CONTEXT_RE = /\b(electric\w*|power(ed)?\s+(outlet|cord|supply|strip)|plug(s|ged)?\b|plug-in|receptacles?|sockets?|gfci|afci|wir(e|es|ing)|volt(s|age)?|cords?|breakers?|shock\w*|spark\w*|garbage\s+disposal|faceplate|cover\s+plate|wall\s+plate)\b/i;
+
 export function neutralizePlumbingOutlets(text = '') {
   return String(text).replace(PLUMBING_OUTLET_RE, (m) => m.replace(/outlets?/i, 'drainport'));
 }
@@ -687,6 +690,25 @@ export function evaluateDiySafety(assessment, { description = '', serviceCategor
     if (f?.source === 'rules' && f.severity === 'high'
       && SEVERITY_RANK[described[code]?.severity || 'none'] < SEVERITY_RANK.high) {
       factors[code] = { ...f, severity: 'medium' };
+    }
+  }
+  // Plumbing jobs: "outlet" in Fixera's own text is usually a pipe/drain outlet. A rules-only
+  // household-electrical warning needs the homeowner's own words, or a real electrical word in
+  // the situation (plug, receptacle, GFCI, wiring, power…). An under-sink photo with only PVC
+  // pipes and supply lines must not get outlet/breaker instructions (QA S-trap case). AI-reported
+  // factors, high/critical ratings and active hazards are untouched.
+  const jobCategory = String(serviceCategory || assessment.category || '').toLowerCase();
+  if (/^(plumbing|bathroom|kitchen|water_damage)/.test(jobCategory)) {
+    const fromHomeowner = detectRiskFactors(description);
+    const situational = detectRiskFactors(situationText);
+    const electricWords = ELECTRIC_CONTEXT_RE.test(situationText);
+    for (const code of ['mains_electrical', 'water_near_electrical']) {
+      const f = factors[code];
+      if (!f || f.source !== 'rules' || SEVERITY_RANK[f.severity] >= SEVERITY_RANK.high || fromHomeowner[code]) continue;
+      const seen = situational[code];
+      // Only an "outlet" (no plug/receptacle/wiring word anywhere in the situation) = pipe outlet.
+      const onlyOutlet = seen && /\boutlets?\b/i.test(String(seen.evidence || '')) && !ELECTRIC_CONTEXT_RE.test(String(seen.evidence || '')) && !electricWords;
+      if (!seen || onlyOutlet) delete factors[code];
     }
   }
   // Drain cleaner already poured into a clogged drain: no plunging, no opening the trap or pipes.

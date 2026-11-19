@@ -89,6 +89,8 @@ export type StructuredAssessment = {
   service_subcategory?: string;
   problem_classification?: string;
   questions_needed: string[];
+  /** Nice-to-know questions shown under the plan; they never delay it. */
+  optional_questions?: string[];
   observed_evidence?: string[];
   likely_causes?: string[];
   needs_confirmation?: string[];
@@ -156,6 +158,7 @@ export type ModeBProfessional = {
     urgency: string;
     observed_evidence?: string[];
     clarification_limit_reached?: boolean;
+    also_check_by?: string[];
   };
   estimated_cost_range: {
     currency: string; low: number; high: number; label: string; assumptions?: string[];

@@ -217,6 +217,8 @@ function normalizeDiyRiskLevel(value: unknown): "red" | "yellow" | "green" {
 
 /** A detected safety concern the homeowner has not yet confirmed (DIY steps are withheld). */
 function safetyConfirmationPending(job: ManagedJob | null | undefined): boolean {
+  // Questions come first: while Fixera is still asking, there is no plan to unlock yet.
+  if (job?.aiAssessment?.assessment_stage === "needs_more_info") return false;
   const sc = job?.aiAssessment?.safety_confirmation;
   return Boolean(sc?.required && !sc.confirmed);
 }
@@ -4789,7 +4791,8 @@ CRITICAL SAFETY INSTRUCTION: If the user describes a dangerous situation (e.g. g
                                   onAddPhotos={() => setMorePhotosOpen(true)}
                                 />
                                 <ConfirmQuestionsCard
-                                  questions={fixeraQuestions(activeJob.aiAssessment?.needs_confirmation, activeJob.aiAssessment?.questions_needed)}
+                                  questions={fixeraQuestions(activeJob.aiAssessment?.needs_confirmation, [...(activeJob.aiAssessment?.questions_needed || []), ...(activeJob.aiAssessment?.optional_questions || [])])}
+                                  optional={activeJob.aiAssessment?.assessment_stage !== "needs_more_info"}
                                   busy={diyChatBusy}
                                   photoCount={assessmentFollowUpPhotos.length}
                                   onAddPhotos={() => followUpPhotoRef.current?.click()}

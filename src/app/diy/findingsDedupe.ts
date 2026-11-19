@@ -10,7 +10,13 @@ const STOP = new Set([
 ]);
 
 function stem(word: string): string {
-  return word.replace(/(ing|ed|es|s)$/, "").replace(/(.)\1$/, "$1");
+  // "cable"/"cables", "spring"/"springs", "leaking"/"leaked" → one stem.
+  // A suffix is only removed when a real word stem is left ("spring" stays "spring", not "spr").
+  let w = word;
+  if (w.length > 3) w = w.replace(/(es|s)$/, "");
+  const noIng = w.replace(/(ing|ed)$/, "");
+  if (noIng.length >= 4) w = noIng;
+  return w.replace(/e$/, "").replace(/(.)\1$/, "$1");
 }
 
 function contentStems(text: string): Set<string> {

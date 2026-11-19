@@ -26,8 +26,9 @@ export function HazardAlert({
   pending?: boolean;
 }) {
   const copy = emergencyBannerCopy();
-  const now = list(doNow);
-  const not = list(doNot);
+  const now = dedupeFindings(list(doNow));
+  const not = dedupeFindings(list(doNot));
+  const why = dedupeFindings(list(reasons), 4);
   return (
     <div role="alert" className="rounded-xl border-2 border-red-600/50 bg-red-600/10 p-4 text-red-950 dark:text-red-50">
       <div className="flex items-start gap-3">
@@ -41,9 +42,9 @@ export function HazardAlert({
               ? copy.body
               : "Do not attempt this repair yourself. Follow the safety steps below, then choose how you want to get it fixed."}
           </p>
-          {list(reasons).length ? (
+          {why.length ? (
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
-              {list(reasons).slice(0, 4).map((r) => <li key={r}>{r}</li>)}
+              {why.map((r) => <li key={r}>{r}</li>)}
             </ul>
           ) : null}
           {now.length ? (
@@ -169,6 +170,9 @@ export function ProBriefCard({ assessment }: { assessment: StructuredAssessment 
         <div className="rounded-md bg-muted/50 p-2">
           <dt className="text-xs text-muted-foreground">Trade</dt>
           <dd className="font-medium capitalize">{trade || "—"}</dd>
+          {brief.job_brief.also_check_by?.length ? (
+            <dd className="mt-0.5 text-xs text-muted-foreground">Also checked by: {brief.job_brief.also_check_by.map((t) => t.replace(/_/g, " ")).join(", ")} (water near electrics)</dd>
+          ) : null}
         </div>
         <div className="rounded-md bg-muted/50 p-2">
           <dt className="text-xs text-muted-foreground">Urgency</dt>

@@ -86,6 +86,7 @@ Use this exact schema:
   "service_subcategory": "",
   "problem_classification": "",
   "questions_needed": [],
+  "optional_questions": [],
   "diy_difficulty": "easy|moderate|hard|blocked",
   "tools_required": [{"name":"","required":true,"reason":""}],
   "materials_needed": [{"name":"","required":true,"reason":"","exact_part_confirmed":false,"information_needed":[],"quantity":1,"estimated_cost_low_usd":0,"estimated_cost_high_usd":0}],
@@ -125,6 +126,7 @@ Rules:
 5b. Judge DIY on the actual risk, not the category (except Pro-only services). Never include steps for opening electrical panels, live circuits, gas pipes, refrigerant/capacitors, roof walking, cutting framing, torch work, disturbing asbestos/lead, or garage door springs/cables.
 6. If you cannot identify the component, cause, or safe method with confidence >= 0.6, set recommended_fix.approach=needs_more_info, leave diy steps empty, set photo_assessment.evidence_sufficient=false, and ask specific photo_requests and questions_needed.
    The homeowner sees questions_needed and needs_confirmation as ONE list: write every question once, as a direct question in questions_needed, and never restate one of them in needs_confirmation.
+   questions_needed = ONLY questions whose answer changes WHICH repair to do or WHETHER it is safe (e.g. "Is water running into the overflow tube or past the flapper?", "Was the home built before 1978?" before sanding paint). Fixera asks these BEFORE it shows any plan. If the plan is the same whatever the answer, put the question in optional_questions instead (brand/model for a common repair, leftover paint, how long it has happened) — those are shown under the plan and never delay it. When the fix is clear, questions_needed must be empty.
    An unknown brand or model is NOT a reason to withhold a plan for a common low-risk repair (dripping or leaking faucet, slow or clogged sink/tub drain, running toilet, loose trap nut, clogged aerator, dirty HVAC filter, loose hinge or handle): give the generic safe owner-level steps (shut the supply valves first; take the old cartridge, washer or flapper to the store to match it) with confidence >= 0.6, and ask for brand/model only as an optional detail. Ask only questions that change the safe next step, and only about this trade (never ask for an equipment label for a sink, drain, pipe, wall or door).
 7. When DIY is appropriate, provide 6-12 sequential, concrete steps covering shutoff, tools, expected_result, if_not, and when_to_stop.
 8. Return JSON only.
@@ -378,6 +380,7 @@ export function parseStructuredAssessment(text) {
     service_subcategory: asString(parsed.service_subcategory),
     problem_classification: asString(parsed.problem_classification),
     questions_needed: asStringArray(parsed.questions_needed),
+    optional_questions: asStringArray(parsed.optional_questions),
     diy_difficulty: asString(parsed.diy_difficulty, 'blocked'),
     tools_required: normalizeResources(Array.isArray(parsed.tools_required) && parsed.tools_required.length ? parsed.tools_required : parsed.toolsRequired),
     materials_needed: normalizeResources(Array.isArray(parsed.materials_needed) && parsed.materials_needed.length ? parsed.materials_needed : parsed.partsNeeded, { isMaterial: true }),
@@ -603,10 +606,18 @@ export function evaluateAssessmentEvidence(assessment, { imageCount = 0, clarifi
     reasons.push('more_evidence_needed');
   }
   if (assessment?.category_conflict === true) reasons.push('category_conflict');
+  // Product rule: Fixera asks ALL its questions before it shows a result. A first answer that
+  // still has open questions is an ASK, not a plan with questions under it. After one round of
+  // answers the plan is shown; anything still open is optional refinement (never a reason to
+  // send a DIY job to a professional, so this is not counted toward the clarification limit).
+  // Only questions that change the repair or its safety block the plan; optional_questions never do.
+  const openQuestions = asStringArray(assessment?.questions_needed).filter((q) => q.trim());
+  if ((Number(clarificationRound) || 0) === 0 && openQuestions.length && !reasons.length) reasons.push('open_questions');
 
   const issues = (pa?.issues || []).filter((i) => i !== 'no_photo' || imageCount === 0);
+  const onlyQuestions = reasons.length > 0 && reasons.every((r) => r === 'open_questions' || r === 'category_conflict');
   let requests = pa?.photo_requests?.length ? pa.photo_requests : [];
-  if (reasons.length && !requests.length) {
+  if (reasons.length && !requests.length && !onlyQuestions) {
     requests = ['A clear, well-lit close-up of the problem area', 'A wider photo showing where it is in the room'];
     // A model/serial label only matters for equipment (appliances, HVAC, water heaters, devices),
     // never for a sink drain, a wall or a door.
@@ -629,6 +640,8 @@ export function evaluateAssessmentEvidence(assessment, { imageCount = 0, clarifi
     message: reasons.length
       ? reasons.length === 1 && reasons[0] === 'category_conflict'
         ? 'Fixera needs you to confirm what kind of problem this is before it gives a repair plan. You can also add clearer photos, or hire a professional.'
+        : onlyQuestions
+          ? 'Fixera has a few questions before it gives the repair plan. Answer what you can — you can also add photos, or hire a professional.'
         : imageCount
           ? 'Fixera cannot see enough in these photos to give a safe repair plan. Please upload clearer photos, or hire a professional.'
           : 'Fixera needs photos of the problem to give a safe repair plan. Please upload photos, or hire a professional.'
@@ -729,6 +742,7 @@ const WITHHELD_UNTIL_ANSWERED = {
   preparation_steps: [],
   completion_checks: [],
   follow_up_maintenance: [],
+  optional_questions: [],
   diy_difficulty: 'blocked',
 };
 
@@ -749,13 +763,34 @@ export function isSameQuestion(a, b) {
   return shared >= 3 || (shared >= 2 && shared === Math.min(x.size, y.size));
 }
 
+function sharedStems(a, b) {
+  const x = questionStems(a);
+  const y = questionStems(b);
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared += 1;
+  return shared;
+}
+/** "Exact location of the leak (strainer vs. slip joint)." → "Can you tell us the exact location of the leak (strainer vs. slip joint)?" */
+function asFullQuestion(note) {
+  const body = note.replace(/[.\s]+$/, '');
+  if (/^(is|are|do|does|did|can|could|has|have|what|where|when|which|who|how|why|will|would)\b/i.test(body)) return `${body}?`;
+  const lower = body.charAt(0).toLowerCase() + body.slice(1);
+  if (/^(confirm|check|verify)\b/i.test(body)) return `Can you ${lower}?`;
+  if (/^(whether|if)\b/i.test(body)) return `Can you tell us ${lower}?`;
+  return `Can you tell us the ${lower.replace(/^(the|a|an)\s+/i, '')}?`;
+}
+
 /** Every question the homeowner should answer, without repeats; never an empty list. */
 export function clarificationQuestions(evaluated, evidence) {
   const all = [];
-  for (const raw of [...(evaluated?.questions_needed || []), ...(evaluated?.needs_confirmation || [])]) {
-    const q = String(raw || '').trim();
-    if (!q || all.some((kept) => kept.toLowerCase() === q.toLowerCase() || isSameQuestion(kept, q))) continue;
-    all.push(q);
+  const raws = [...(evaluated?.questions_needed || []), ...(evaluated?.needs_confirmation || [])]
+    .map((r) => String(r || '').trim()).filter(Boolean);
+  // Real questions first, then note-style items ("Exact location of the leak (...)").
+  const ordered = [...raws.filter((q) => q.endsWith('?')), ...raws.filter((q) => !q.endsWith('?'))];
+  for (const q of ordered) {
+    const note = !q.endsWith('?');
+    if (all.some((kept) => kept.toLowerCase() === q.toLowerCase() || isSameQuestion(kept, q) || (note && sharedStems(kept, q) >= 2))) continue;
+    all.push(note ? asFullQuestion(q) : q);
   }
   if (all.length) return all;
   // The model asked nothing but the evidence check still needs more: ask something answerable.
@@ -1082,6 +1117,7 @@ export async function diagnoseRepair(input = {}) {
     preparation_steps: parsed.preparation_steps || [],
     completion_checks: parsed.completion_checks || [],
     questions_needed: parsed.questions_needed || [],
+    optional_questions: parsed.optional_questions || [],
     diy_difficulty: parsed.diy_difficulty || 'blocked',
     tools_required: parsed.tools_required || [],
     materials_needed: parsed.materials_needed || [],

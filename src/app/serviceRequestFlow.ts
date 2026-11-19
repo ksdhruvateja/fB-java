@@ -97,14 +97,23 @@ export function resolveRequestTradeId(tradeId: string, description: string): Ser
   return inferTradeFromDescription(description);
 }
 
+/**
+ * Order matters: a room the homeowner names ("bathroom sink") always wins over a fixture word,
+ * and an ambiguous fixture ("sink" — kitchen or bathroom?) is never guessed (QA: a bathroom
+ * sink was titled "Kitchen · Plumbing" because "sink" was a kitchen word checked first).
+ */
 const LOCATION_INFERENCE_RULES: { loc: ServiceLocation; pattern: RegExp }[] = [
-  { loc: "Kitchen", pattern: /\b(kitchen|sink|dishwasher|fridge|refrigerator|oven|stove|counter)\b/i },
-  { loc: "Bathroom", pattern: /\b(bathroom|bath|toilet|shower|tub|vanity)\b/i },
+  // 1. Rooms named explicitly.
+  { loc: "Bathroom", pattern: /\b(bathroom|washroom|restroom|powder room|half bath|ensuite|en-suite)\b/i },
+  { loc: "Kitchen", pattern: /\bkitchen\b/i },
   { loc: "Basement", pattern: /\b(basement|cellar)\b/i },
   { loc: "Garage", pattern: /\b(garage)\b/i },
   { loc: "Bedroom", pattern: /\b(bedroom|bed room)\b/i },
-  { loc: "Exterior / Yard", pattern: /\b(exterior|outside|yard|lawn|roof|driveway|patio|deck)\b/i },
   { loc: "Whole Home", pattern: /\b(whole home|entire home|everywhere|whole house)\b/i },
+  { loc: "Exterior / Yard", pattern: /\b(exterior|outside|yard|lawn|roof|driveway|patio|deck)\b/i },
+  // 2. Fixtures that belong to one room only.
+  { loc: "Bathroom", pattern: /\b(toilet|shower|bathtub|tub|vanity)\b/i },
+  { loc: "Kitchen", pattern: /\b(dishwasher|fridge|refrigerator|oven|stove|range hood|countertop|garbage disposal)\b/i },
 ];
 
 export function inferLocationFromDescription(description: string): ServiceLocation | "" {

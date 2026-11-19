@@ -89,8 +89,29 @@ function hazardCodes(assessment) {
 }
 
 /** Trade for the brief: the model's specific trade, else the trade the hazard requires, else policy. */
-function briefTrade(assessment, policy) {
+/**
+ * For a water problem (pipe, ceiling or fixture leak, flooding) "water near electrics" is a safety
+ * precaution, not the job: the plumber stops the water first. Only real electrical faults
+ * (sparking/live wiring, burn damage) make the electrician the primary trade (QA case 10).
+ */
+const WATER_JOB_RE = /^(plumbing|bathroom|kitchen|water_damage|roofing)/;
+const SECONDARY_FOR_WATER = new Set(['water_near_electrical', 'FLOOD_ELECTRICAL', 'flood_electrical', 'mains_electrical', 'WATER_NEAR_ELECTRICAL', 'MAINS_ELECTRICAL']);
+export function isWaterJob(assessment, policy) {
+  const cat = String(assessment?.category || policy?.key || '').toLowerCase();
+  return WATER_JOB_RE.test(cat);
+}
+function primaryHazardCodes(assessment, policy) {
   const codes = hazardCodes(assessment);
+  return isWaterJob(assessment, policy) ? codes.filter((c) => !SECONDARY_FOR_WATER.has(c)) : codes;
+}
+/** Trades that should also check the job after the primary trade (shown in the brief). */
+function secondaryTrades(assessment, policy, primary) {
+  if (!isWaterJob(assessment, policy) || primary === 'electrician') return [];
+  return hazardCodes(assessment).some((c) => SECONDARY_FOR_WATER.has(c)) ? ['electrician'] : [];
+}
+
+function briefTrade(assessment, policy) {
+  const codes = primaryHazardCodes(assessment, policy);
   const hazardTrade = HAZARD_TRADES.find(([keys]) => keys.some((k) => codes.includes(k) || codes.includes(k.toUpperCase())))?.[1];
   const modelTrade = String(assessment?.recommended_trade || '').toLowerCase();
   // A hazard that legally needs a specific trade (gas → licensed gas technician, live wiring →
@@ -98,6 +119,9 @@ function briefTrade(assessment, policy) {
   // briefed as "licensed plumber". Only the catch-all fire/emergency trade defers to the model.
   if (hazardTrade && hazardTrade !== 'licensed_contractor') return hazardTrade;
   if (hazardTrade && GENERIC_TRADES.has(modelTrade)) return hazardTrade;
+  // A water job the model handed to an electrician only because of the electrical precaution
+  // still goes to the water trade first.
+  if (/electric/.test(modelTrade) && isWaterJob(assessment, policy) && !hazardTrade) return policy.recommendedTrade || 'licensed_plumber';
   if (!GENERIC_TRADES.has(modelTrade)) return modelTrade;
   return hazardTrade || policy.recommendedTrade || 'handyman';
 }
@@ -147,6 +171,7 @@ export async function buildModeBProfessionalBrief(pool, {
     professional_required: true,
     job_brief: {
       trade,
+      also_check_by: secondaryTrades(assessment, policy, trade),
       service_group: policy.specialist?.label || null,
       scope_summary: briefScope(assessment, job),
       urgency: briefUrgency(assessment),

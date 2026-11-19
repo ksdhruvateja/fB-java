@@ -47,6 +47,7 @@ export type PlanAssessment = {
   confidence?: number;
   needs_confirmation?: unknown;
   questions_needed?: unknown;
+  optional_questions?: unknown;
   assessment_stage?: string;
   withheld_step_count?: number;
   evidence_check?: { message?: string | null; photo_requests?: unknown; photo_issue_text?: unknown } | null;
@@ -290,12 +291,15 @@ export function RecommendedFixPanel({
  */
 export function ConfirmQuestionsCard({
   questions,
+  optional = false,
   busy,
   photoCount,
   onAddPhotos,
   onSubmit,
 }: {
   questions: string[];
+  /** True when a plan is already shown: these only fine-tune it. */
+  optional?: boolean;
   busy: boolean;
   photoCount: number;
   onAddPhotos: () => void;
@@ -317,8 +321,8 @@ export function ConfirmQuestionsCard({
       <div className="flex items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FF4D1C]/10 text-[#FF4D1C]"><HelpCircle className="h-4 w-4" /></span>
         <div>
-          <p className="text-sm font-semibold text-foreground">Help Fixera narrow it down</p>
-          <p className="text-xs text-muted-foreground">Answer what you can. Fixera updates the diagnosis and the plan with your answers.</p>
+          <p className="text-sm font-semibold text-foreground">{optional ? "Optional: help Fixera fine-tune the plan" : "Help Fixera narrow it down"}</p>
+          <p className="text-xs text-muted-foreground">{optional ? "Your plan above does not depend on these. Answer any you like and Fixera will refine it." : "Answer what you can. Fixera updates the diagnosis and the plan with your answers."}</p>
         </div>
       </div>
       <ol className="mt-4 space-y-3">
@@ -513,9 +517,30 @@ function isSameQuestion(a: string, b: string): boolean {
  *  Fixera must get every answer it needs before showing a result. */
 export function fixeraQuestions(needsConfirmation: unknown, questionsNeeded: unknown): string[] {
   const kept: string[] = [];
-  for (const q of [...strings(questionsNeeded), ...strings(needsConfirmation)]) {
-    if (!q.trim() || kept.some((k) => k.toLowerCase() === q.toLowerCase() || isSameQuestion(k, q))) continue;
-    kept.push(q);
+  const raws = [...strings(questionsNeeded), ...strings(needsConfirmation)].map((q) => q.trim()).filter(Boolean);
+  // Real questions first; a note-style item ("Exact location of the leak (...)") that overlaps a
+  // real question is a repeat of it, and any note left is shown as a full question.
+  const ordered = [...raws.filter((q) => q.endsWith("?")), ...raws.filter((q) => !q.endsWith("?"))];
+  for (const q of ordered) {
+    const note = !q.endsWith("?");
+    if (kept.some((k) => k.toLowerCase() === q.toLowerCase() || isSameQuestion(k, q) || (note && sharedStems(k, q) >= 2))) continue;
+    kept.push(note ? asFullQuestion(q) : q);
   }
   return kept;
+}
+
+function sharedStems(a: string, b: string): number {
+  const y = questionStems(b);
+  let shared = 0;
+  questionStems(a).forEach((w) => { if (y.has(w)) shared += 1; });
+  return shared;
+}
+
+function asFullQuestion(note: string): string {
+  const body = note.replace(/[.\s]+$/, "");
+  if (/^(is|are|do|does|did|can|could|has|have|what|where|when|which|who|how|why|will|would)\b/i.test(body)) return `${body}?`;
+  const lower = body.charAt(0).toLowerCase() + body.slice(1);
+  if (/^(confirm|check|verify)\b/i.test(body)) return `Can you ${lower}?`;
+  if (/^(whether|if)\b/i.test(body)) return `Can you tell us ${lower}?`;
+  return `Can you tell us the ${lower.replace(/^(the|a|an)\s+/i, "")}?`;
 }

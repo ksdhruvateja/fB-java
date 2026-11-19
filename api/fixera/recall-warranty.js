@@ -26,6 +26,18 @@ const PRODUCT_WORDS = {
   dehumidifier: /\bdehumidifiers?\b/i,
   disposal: /\bgarbage\s+disposals?\b/i,
   garage_door_opener: /\bgarage\s+door\s+openers?\b/i,
+  // Plumbing fixtures and other common home items (a "Gerber" toilet is not a Gerber knife).
+  toilet: /\b(toilets?|toilet\s+tanks?|flush\s+valves?|fill\s+valves?)\b/i,
+  faucet: /\b(faucets?|taps?|spouts?)\b/i,
+  sink: /\b(sinks?|basins?|lavator(y|ies))\b/i,
+  shower: /\b(showers?|shower\s*heads?|bath\s*tubs?|tubs?)\b/i,
+  sump_pump: /\bsump\s+pumps?\b/i,
+  water_filter: /\b(water\s+(filters?|softeners?|purifiers?))\b/i,
+  ceiling_fan: /\bceiling\s+fans?\b/i,
+  light_fixture: /\b(light\s+fixtures?|lamps?|chandeliers?|light\s+bulbs?)\b/i,
+  smoke_alarm: /\b(smoke|carbon\s+monoxide|co)\s+(alarms?|detectors?)\b/i,
+  thermostat: /\bthermostats?\b/i,
+  lock: /\b(door\s+locks?|deadbolts?|smart\s+locks?)\b/i,
 };
 
 /** Product types named in a piece of text ("Kenmore top-load washing machine" → ['washer']). */
@@ -70,8 +82,11 @@ export async function checkRecalls({ brand, model, productText = '' } = {}, opts
     const text = [r.Title, r.Description, ...products.map((p) => `${p.Name} ${p.Description || ''} ${p.Model || ''}`)].join(' ');
     if (!new RegExp(`\\b${String(brand).replace(/[^a-z0-9 ]/gi, '')}\\b`, 'i').test(text)) continue;
     const types = productTypes(text);
-    if (wanted.length && !types.some((t) => wanted.includes(t))) continue;
     const modelMatch = modelKey.length >= 4 && norm(text).includes(modelKey);
+    // Brand alone is never enough: companies share names across industries (Gerber plumbing vs
+    // Gerber knives). The recall must name the same kind of product as this case — or, when the
+    // product type is unknown, name this exact model.
+    if (wanted.length ? !types.some((t) => wanted.includes(t)) : !modelMatch) continue;
     matches.push({
       title: String(r.Title || '').slice(0, 300),
       date: r.RecallDate ? String(r.RecallDate).slice(0, 10) : null,
@@ -88,6 +103,9 @@ export async function checkRecalls({ brand, model, productText = '' } = {}, opts
   }
   if (top.length) {
     return { ...base, status: 'possible', matches: top, message: `${brand} has recalls for this kind of product. Compare your model and serial number with the recall before repairing.` };
+  }
+  if (!wanted.length && !modelKey) {
+    return { ...base, status: 'not_checked', message: `Fixera could not tell which ${brand} product this is, so it did not match recalls by brand name alone. Add a photo of the model label to check.` };
   }
   return { ...base, status: 'none_found', message: `No ${brand} recall for this kind of product was found on the CPSC database. This is not a guarantee — check the manufacturer too.` };
 }
